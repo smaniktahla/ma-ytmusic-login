@@ -52,7 +52,9 @@ class FakeMA:
                         {"key": "username", "value": "me" if self.configured else None},
                         {"key": "cookie"}, {"key": "po_token_server_url", "default_value": "http://p:4416"}]}
                 elif cmd == "config/flows/submit":
-                    if self.reject:
+                    if self.configured and a["values"].get("username") != "me":
+                        res = {"type": "form", "errors": {"base": "This is a different account than the one this provider was set up with."}}
+                    elif self.reject:
                         res = {"type": "form", "errors": {"base": "bad cookie"}}
                     else:
                         self.healthy, self.configured = True, True
@@ -207,3 +209,23 @@ def test_auto_send_when_extension_reports_a_changed_session(store):
 def test_extension_folder_is_copied_out(store):
     folder = wf(store, 18824).extension_folder()
     assert (folder / "manifest.json").exists() and (folder / "background.js").exists()
+
+
+def test_existing_provider_keeps_its_account_name_even_if_a_label_is_given(store, monkeypatch):
+    """Regression: the Account name box used to overwrite the provider's stored username and get rejected."""
+    ma = FakeMA(18825)
+    w = wf(store, 18825); assert w.connect("127.0.0.1:18825", "user", "pw").ok
+    monkeypatch.setattr(cdp, "get_all_cookies", lambda *a, **k: COOKIES)
+    r = w.send("something-else")
+    assert r.ok, r.message
+    submit = [a for c, a in ma.seen if c == "config/flows/submit"][0]
+    assert submit["values"]["username"] == "me"
+
+
+def test_provider_configured_tells_the_window_whether_to_ask_for_a_name(store):
+    FakeMA(18826, configured=False)
+    w = wf(store, 18826); assert w.connect("127.0.0.1:18826", "user", "pw").ok
+    assert w.provider_configured() is False
+    FakeMA(18827, configured=True)
+    w2 = wf(store, 18827); assert w2.connect("127.0.0.1:18827", "user", "pw").ok
+    assert w2.provider_configured() is True

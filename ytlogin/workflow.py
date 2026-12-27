@@ -170,6 +170,19 @@ class Workflow:
             return Result(True, "YouTube Music is connected and loading in Music Assistant.")
         return Result(False, f"Sent, but Music Assistant reports a problem: {status['problem']}")
 
+    def provider_configured(self) -> bool | None:
+        """True when YouTube Music already exists in Music Assistant (so no account name is needed)."""
+        try:
+            client = self._client()
+        except MAError:
+            return None
+        try:
+            return bool(client.ytmusic_status()["configured"])
+        except MAError:
+            return None
+        finally:
+            client.close()
+
     # ---- anytime -----------------------------------------------------------------------
     def check_status(self) -> Result:
         try:

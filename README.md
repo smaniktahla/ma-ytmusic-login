@@ -23,7 +23,8 @@ Chrome profile you are **already signed in with**: no second sign-in, no copy an
    turn on **Developer mode** (top right), click **Load unpacked**, press Ctrl+V and click **Select Folder**.
    This is done once.
 4. **Step 3:** click **Send to Music Assistant**. With "keep updated automatically" on, the app sends a fresh
-   cookie whenever YouTube changes it, and keeps running in the system tray when you close the window.
+   cookie whenever YouTube changes it. Optionally tick "keep running in the system tray" so that continues after you
+   close the window.
 
 A "What's happening" log in the window shows every step.
 
@@ -44,8 +45,8 @@ Needs Python 3.12+ with Tk (included with the python.org installer).
 ## Limitations
 
 - Windows and Chrome (Edge is not supported yet). The core logic is cross-platform.
-- Automatic refresh needs the app running. Closing the window hides it to the system tray (right-click the icon to quit);
-  quitting the app stops refreshing. The tray icon is new and not yet tried on a real Windows desktop.
+- Automatic refresh needs the app running. There is an option to keep it in the system tray when the window is closed
+  (off by default; right-click the icon to quit). The tray icon is new and not yet tried on a real Windows desktop.
 - Loading the extension uses Chrome's Developer mode until it is published on the Chrome Web Store.
 - Not affiliated with the Music Assistant project. It uses the server's public API and provider setup flow.
 

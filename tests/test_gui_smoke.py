@@ -114,23 +114,35 @@ class FakeTray:
     def stop(self): self.stopped = True
 
 
-@pytest.mark.skipif(not os.environ.get("DISPLAY"), reason="no display (run with xvfb-run)")
-def test_closing_the_window_hides_to_tray_when_auto_updates_are_on(tmp_path):
+def _connected_app(tmp_path, ma_port, rx_port):
     from ytlogin.gui import App
 
-    FakeMA(18841)
-    app = App(Workflow(SettingsStore(tmp_path, use_keyring=False), receiver_port=19841), tray_factory=FakeTray)
+    FakeMA(ma_port)
+    app = App(Workflow(SettingsStore(tmp_path, use_keyring=False), receiver_port=rx_port), tray_factory=FakeTray)
+    app.server_var.set(f"127.0.0.1:{ma_port}"); app.user_var.set("user"); app.pass_var.set("pw")
+    app.connect_btn.invoke(); _pump(app, 2.0)
+    app._step2_done = True
+    return app
+
+
+@pytest.mark.skipif(not os.environ.get("DISPLAY"), reason="no display (run with xvfb-run)")
+def test_closing_quits_by_default_and_hides_to_tray_only_when_the_option_is_on(tmp_path):
+    FakeTray.started = False
+    (tmp_path / "a").mkdir()
+    app = _connected_app(tmp_path / "a", 18841, 19841)
+    assert app.tray_var.get() is False                      # off by default
+    app.on_close()                                          # quits: nothing hidden, no tray
+    assert app._tray is None and not FakeTray.started
+
+    (tmp_path / "b").mkdir()
+    app = _connected_app(tmp_path / "b", 18843, 19843)
     try:
-        app.server_var.set("127.0.0.1:18841"); app.user_var.set("user"); app.pass_var.set("pw")
-        app.connect_btn.invoke(); _pump(app, 2.0)
-        app._step2_done = True
+        app.tray_var.set(True); app.on_tray_toggle()
         app.on_close(); app.update()
         assert FakeTray.started and app._tray is not None and app.state() == "withdrawn"
-        assert app.wf.receiver._server is not None            # still listening for the extension
-        app._tray.on_open(); _pump(app, 0.5)                   # "Open" from the tray menu
+        assert app.wf.receiver._server is not None          # still listening for the extension
+        app._tray.on_open(); _pump(app, 0.5)                # "Open" from the tray menu
         assert app.state() == "normal" and app._tray is None
-        app.auto_var.set(False); app.on_auto_toggle()
-        app.on_close()                                         # auto-updates off: just quits
     finally:
         try: app.quit_app()
         except Exception: pass

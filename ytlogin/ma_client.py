@@ -110,7 +110,9 @@ class MAClient:
         if step.get("type") != "form":
             raise MAError(f"Unexpected first step from Music Assistant: {step.get('type')}")
         values = {e["key"]: e.get("value", e.get("default_value")) for e in step["entries"]}
-        if username:
+        # Music Assistant refuses to change the account of an existing provider, so only use the label
+        # the user typed when the provider has no account name yet (first-time setup).
+        if username and not values.get("username"):
             values["username"] = username
         if not values.get("username"):
             raise MAError("A YouTube Music account name is needed (any label, for example your Google email)")

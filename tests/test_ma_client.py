@@ -52,7 +52,8 @@ def test_push_runs_reconfigure_flow_and_submits_new_cookie():
     client.push_ytmusic_cookie("__Secure-3PAPISID=abc", "me@example.com")
     assert seen[0] == ("auth", {"token": "tok"})
     submit = [a for c, a in seen if c == "config/flows/submit"][0]
-    assert submit["values"] == {"username": "me@example.com", "cookie": "__Secure-3PAPISID=abc",
+    # an existing provider keeps its own account name; the label passed in is ignored
+    assert submit["values"] == {"username": "old", "cookie": "__Secure-3PAPISID=abc",
                                 "po_token_server_url": "http://x:4416"}
     client.close()
 

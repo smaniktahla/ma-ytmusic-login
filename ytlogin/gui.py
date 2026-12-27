@@ -115,15 +115,18 @@ class App(tk.Tk):
         self.label_row = ttk.Frame(self.s3)
         ttk.Label(self.label_row, text="Account name (first time only)").pack(side="left")
         ttk.Entry(self.label_row, textvariable=self.label_var, width=28).pack(side="left", padx=6)
-        self.label_row.pack(anchor="w", **pad)
+        self.label_row.pack(anchor="w", **pad)  # hidden again below when the provider already exists
         row = ttk.Frame(self.s3)
         row.pack(anchor="w", **pad)
         self.send_btn = ttk.Button(row, text="Send to Music Assistant", command=self.on_send)
         self.send_btn.pack(side="left")
         ttk.Button(row, text="Check status", command=self.on_status).pack(side="left", padx=8)
         self.auto_var = tk.BooleanVar(value=True)
-        ttk.Checkbutton(self.s3, text="Keep Music Assistant updated automatically (keeps running in the system tray when you close this window)",
+        ttk.Checkbutton(self.s3, text="Keep Music Assistant updated automatically while this app is running",
                         variable=self.auto_var, command=self.on_auto_toggle).pack(anchor="w", **pad)
+        self.tray_var = tk.BooleanVar(value=self.wf.store.get("tray", "") == "1")
+        ttk.Checkbutton(self.s3, text="Keep running in the system tray when I close this window (so updates continue)",
+                        variable=self.tray_var, command=self.on_tray_toggle).pack(anchor="w", padx=12, pady=2)
         self.s3_state = ttk.Label(self.s3, text="", wraplength=580)
         self.s3_state.pack(anchor="w", **pad)
 
@@ -206,6 +209,8 @@ class App(tk.Tk):
     def refresh_step1(self) -> None:
         self.refresh_gating()
         if self.wf.is_connected():
+            if hasattr(self, "label_row"):
+                self.refresh_account_row()
             self.s1_form.pack_forget()
             self.s1_done_label.config(text=f"{OK} Connected to {self.wf.server}")
             self.s1_done.pack(anchor="w", padx=12, pady=6)
@@ -317,6 +322,20 @@ class App(tk.Tk):
         self.send_btn.config(state="normal")
         self.show(self.s3_state, result)
 
+    def on_tray_toggle(self) -> None:
+        self.wf.store.set("tray", "1" if self.tray_var.get() else "0")
+        self.log("The app will " + ("keep running in the system tray when closed." if self.tray_var.get()
+                                    else "quit when this window is closed."))
+
+    def refresh_account_row(self) -> None:
+        """The account name is only needed the first time, when no YouTube Music provider exists yet."""
+        def done(configured):
+            if configured is True:
+                self.label_row.pack_forget()
+            else:
+                self.label_row.pack(anchor="w", padx=12, pady=4, before=self.send_btn.master)
+        self.run_bg(self.wf.provider_configured, done)
+
     def on_auto_toggle(self) -> None:
         self.wf.auto_send = self.auto_var.get()
         self.log("Automatic updates " + ("on." if self.wf.auto_send else "off."))
@@ -327,7 +346,8 @@ class App(tk.Tk):
 
     def on_close(self) -> None:
         """Closing the window hides it to the tray while automatic updates are on, otherwise quits."""
-        if self.wf.auto_send and self.wf.is_connected() and self._step2_done and self._tray is None:
+        if (self.tray_var.get() and self.wf.auto_send and self.wf.is_connected() and self._step2_done
+                and self._tray is None):
             tray = self._tray_factory(lambda: self._results.put((lambda _: self.show_window(), None)),
                                       lambda: self._results.put((lambda _: self.quit_app(), None)))
             if tray.start():
