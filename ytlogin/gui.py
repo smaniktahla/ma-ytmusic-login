@@ -34,7 +34,11 @@ class App(tk.Tk):
             ttk.Label(self.s1_form, text=label, width=10).grid(row=r, column=0, sticky="w")
             ttk.Entry(self.s1_form, textvariable=var, show="*" if secret else "", width=34).grid(row=r, column=1, sticky="we")
         self.connect_btn = ttk.Button(self.s1_form, text="Connect", command=self.on_connect)
-        self.connect_btn.grid(row=3, column=1, sticky="w", pady=4)
+        ttk.Label(self.s1_form, text="Just the IP is fine, e.g. 10.10.10.105 (port 8095 is added for you)",
+                  foreground="#555555").grid(row=3, column=1, sticky="w")
+        self.connect_btn.grid(row=4, column=1, sticky="w", pady=4)
+        self.s1_state = ttk.Label(self.s1_form, text="", wraplength=380, foreground="#b00020")
+        self.s1_state.grid(row=5, column=1, sticky="w")
         self.s1_done = ttk.Frame(self.s1)
         self.s1_done_label = ttk.Label(self.s1_done, text="")
         self.s1_done_label.pack(side="left")
@@ -112,6 +116,7 @@ class App(tk.Tk):
 
     def on_connect(self) -> None:
         self.connect_btn.config(state="disabled")
+        self.s1_state.config(text="")
         url, user, pw = self.server_var.get(), self.user_var.get().strip(), self.pass_var.get()
         self.run_bg(lambda: self.wf.connect(url, user, pw), self.after_connect)
 
@@ -122,7 +127,7 @@ class App(tk.Tk):
             self.wf.store.set("username", self.user_var.get().strip())
             self.refresh_step1()
         else:
-            self.s3_state.config(text=f"Error: {result if isinstance(result, Exception) else result.message}")
+            self.s1_state.config(text=str(result) if isinstance(result, Exception) else result.message)
 
     def on_change_server(self) -> None:
         self.wf.disconnect()

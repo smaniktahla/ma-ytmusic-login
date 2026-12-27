@@ -33,7 +33,8 @@ class FakeMA:
                 self.seen.append((cmd, a))
                 err = None
                 if cmd == "auth/login":
-                    res = {"success": a.get("password") == "pw", "token": "session"} if a.get("password") == "pw" else {"success": False}
+                    res = ({"success": True, "access_token": "session", "user": {"username": "salil"}} if a.get("password") == "pw"
+                           else {"success": False, "error": "Login failed.", "translation_key": "login_failed"})
                 elif cmd == "auth":
                     ok = a.get("token") in ("session", self.long_token)
                     authed = ok
@@ -164,3 +165,12 @@ def test_check_status(store):
     assert not w.check_status().ok
     ma.healthy = True
     assert w.check_status().ok
+
+
+def test_login_reply_uses_access_token_key():
+    """Regression: the websocket login reply names the token access_token, not token."""
+    FakeMA(18821)
+    client = MAClient("127.0.0.1:18821")
+    assert client.login("salil", "pw") == "session"
+    with pytest.raises(MAError, match="Wrong"):
+        client.login("salil", "bad")

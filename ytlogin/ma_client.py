@@ -72,9 +72,11 @@ class MAClient:
     def login(self, username: str, password: str) -> str:
         """Sign in with a Music Assistant account. Returns a short-lived session token."""
         result = self.call("auth/login", username=username, password=password, device_name=TOKEN_NAME)
-        if not isinstance(result, dict) or not result.get("success") or not result.get("token"):
+        # Real 2.11 reply: {"success": true, "access_token": ..., "user": {...}} (the HTTP login says "token").
+        token = result.get("access_token") or result.get("token") if isinstance(result, dict) else None
+        if not isinstance(result, dict) or not result.get("success") or not token:
             raise MAError("Wrong Music Assistant username or password")
-        return str(result["token"])
+        return str(token)
 
     def create_long_lived_token(self) -> str:
         """Needs an authenticated socket. The password is never needed again after this."""
