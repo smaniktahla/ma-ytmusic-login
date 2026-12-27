@@ -75,13 +75,15 @@ class App(tk.Tk):
         self.profile_box.pack(side="left", padx=6)
         self.profile_box.bind("<<ComboboxSelected>>", lambda _e: self.on_profile_change())
 
-        self.setup_btn = ttk.Button(self.s2, text="Set up Chrome", command=self.on_setup_chrome)
+        self.setup_btn = ttk.Button(self.s2, text="Open Chrome", command=self.on_setup_chrome)
         self.setup_btn.pack(anchor="w", padx=12, pady=(8, 2))
         ttk.Label(self.s2, justify="left", wraplength=580,
-                  text="Chrome opens its Extensions page. There:\n"
-                       "   1.  Turn on  Developer mode  (top right).\n"
-                       "   2.  Click  Load unpacked.\n"
-                       "   3.  Press  Ctrl+V  and click  Select Folder  (the app already copied it)."
+                  text="Then, in that Chrome window:\n"
+                       "   1.  Click the address bar, type  chrome://extensions  and press Enter.\n"
+                       "        (Chrome does not let other programs open that page for you.)\n"
+                       "   2.  Turn on the  Developer mode  switch at the top right of that page.\n"
+                       "   3.  Click  Load unpacked,  press  Ctrl+V  in the folder box, click  Select Folder.\n"
+                       "        (The app has already copied the folder for you.)"
                   ).pack(anchor="w", padx=12, pady=(2, 4))
         self.folder_var = tk.StringVar()  # shown in the log, not as a step
         self.s2_state = ttk.Label(self.s2, wraplength=580,
@@ -225,17 +227,17 @@ class App(tk.Tk):
         self.wf.store.set("chrome_profile", self.selected_profile() or "")
 
     def on_setup_chrome(self) -> None:
-        """One click: put the extension folder on the clipboard and open Chrome's Extensions page."""
+        """Copy the extension folder to the clipboard and open Chrome in the chosen profile."""
         folder = self.folder_var.get().replace("Extension files: ", "")
         self.clipboard_clear()
         self.clipboard_append(folder)
         profile = self.selected_profile()
         if browser.open_extensions_page(profile):
-            self.log("Opened Chrome's Extensions page. Turn on Developer mode, click Load unpacked, "
-                     "press Ctrl+V and click Select Folder. If Chrome shows its profile picker instead, "
-                     "choose the same profile there.")
+            self.log("Opened Chrome. In its address bar type chrome://extensions and press Enter, turn on "
+                     "Developer mode (top right), click Load unpacked, press Ctrl+V and click Select Folder. "
+                     "If Chrome shows its profile picker, choose the same profile there.")
         else:
-            self.log("Chrome was not found. Open chrome://extensions in your browser, then follow the same steps.")
+            self.log("Chrome was not found. Open Chrome yourself and follow the same steps.")
 
     def on_open(self) -> None:
         self.run_bg(self.wf.open_signin_window, lambda r: self.show(self.s2_state, r))
