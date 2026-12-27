@@ -111,11 +111,14 @@ class App(tk.Tk):
 
         # ---- step 3 ----
         self.s3 = self._section("Step 3 of 3:  Send it to Music Assistant")
-        self.label_var = tk.StringVar(value=self.wf.store.get("account_label", ""))
+        self.label_var = tk.StringVar()
         self.label_row = ttk.Frame(self.s3)
-        ttk.Label(self.label_row, text="Account name (first time only)").pack(side="left")
+        ttk.Label(self.label_row, text="Account name").pack(side="left")
         ttk.Entry(self.label_row, textvariable=self.label_var, width=28).pack(side="left", padx=6)
-        self.label_row.pack(anchor="w", **pad)  # hidden again below when the provider already exists
+        self.label_row.pack(anchor="w", **pad)
+        ttk.Label(self.s3, text="Filled in from Music Assistant when YouTube Music is already set up here. "
+                                "You can change it; leave it empty if you are unsure.",
+                  foreground="#555555", wraplength=580).pack(anchor="w", padx=12)
         row = ttk.Frame(self.s3)
         row.pack(anchor="w", **pad)
         self.send_btn = ttk.Button(row, text="Send to Music Assistant", command=self.on_send)
@@ -210,7 +213,7 @@ class App(tk.Tk):
         self.refresh_gating()
         if self.wf.is_connected():
             if hasattr(self, "label_row"):
-                self.refresh_account_row()
+                self.autofill_account()
             self.s1_form.pack_forget()
             self.s1_done_label.config(text=f"{OK} Connected to {self.wf.server}")
             self.s1_done.pack(anchor="w", padx=12, pady=6)
@@ -327,14 +330,13 @@ class App(tk.Tk):
         self.log("The app will " + ("keep running in the system tray when closed." if self.tray_var.get()
                                     else "quit when this window is closed."))
 
-    def refresh_account_row(self) -> None:
-        """The account name is only needed the first time, when no YouTube Music provider exists yet."""
-        def done(configured):
-            if configured is True:
-                self.label_row.pack_forget()
-            else:
-                self.label_row.pack(anchor="w", padx=12, pady=4, before=self.send_btn.master)
-        self.run_bg(self.wf.provider_configured, done)
+    def autofill_account(self) -> None:
+        """Fill in the account name from Music Assistant if the box is empty. Never overwrite what you typed."""
+        def done(name):
+            if isinstance(name, str) and name and not self.label_var.get().strip():
+                self.label_var.set(name)
+                self.log(f"Filled in the account name from Music Assistant: {name}")
+        self.run_bg(self.wf.existing_account_name, done)
 
     def on_auto_toggle(self) -> None:
         self.wf.auto_send = self.auto_var.get()

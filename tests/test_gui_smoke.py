@@ -147,3 +147,21 @@ def test_closing_quits_by_default_and_hides_to_tray_only_when_the_option_is_on(t
         try: app.quit_app()
         except Exception: pass
         gc.collect()
+
+
+@pytest.mark.skipif(not os.environ.get("DISPLAY"), reason="no display (run with xvfb-run)")
+def test_account_name_is_filled_in_but_never_overwrites_the_user(tmp_path):
+    from ytlogin.gui import App
+
+    FakeMA(18871)
+    app = App(Workflow(SettingsStore(tmp_path, use_keyring=False), receiver_port=19871), tray_factory=FakeTray)
+    try:
+        assert app.label_row.winfo_manager() == "pack"              # the box is always there
+        app.server_var.set("127.0.0.1:18871"); app.user_var.set("user"); app.pass_var.set("pw")
+        app.connect_btn.invoke(); _pump(app, 2.5)
+        assert app.label_var.get() == "me"                           # discovered and filled in
+        app.label_var.set("my own choice"); app.autofill_account(); _pump(app, 1.5)
+        assert app.label_var.get() == "my own choice"                # what the user typed is never replaced
+        assert app.label_row.winfo_manager() == "pack"
+    finally:
+        app.quit_app(); del app; gc.collect()

@@ -149,10 +149,8 @@ class Workflow:
         except MAError as err:
             return Result(False, str(err))
         try:
-            client.push_ytmusic_cookie(header, account_label or self.store.get("account_label") or None)
+            client.push_ytmusic_cookie(header, account_label or None)
             self._sent_header = header
-            if account_label:
-                self.store.set("account_label", account_label)
             return self._confirm(client)
         except MAError as err:
             return Result(False, str(err))
@@ -170,14 +168,14 @@ class Workflow:
             return Result(True, "YouTube Music is connected and loading in Music Assistant.")
         return Result(False, f"Sent, but Music Assistant reports a problem: {status['problem']}")
 
-    def provider_configured(self) -> bool | None:
-        """True when YouTube Music already exists in Music Assistant (so no account name is needed)."""
+    def existing_account_name(self) -> str | None:
+        """The account name Music Assistant already has for YouTube Music (to pre-fill the box), if any."""
         try:
             client = self._client()
         except MAError:
             return None
         try:
-            return bool(client.ytmusic_status()["configured"])
+            return client.ytmusic_account_name()
         except MAError:
             return None
         finally:

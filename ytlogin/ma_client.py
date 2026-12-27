@@ -100,6 +100,20 @@ class MAClient:
             problem = err.get("message") if isinstance(err, dict) else str(err)
         return {"configured": True, "ok": not err and bool(conf.get("enabled", True)), "problem": problem}
 
+    def ytmusic_account_name(self) -> str | None:
+        """The account name the provider was set up with, read through its reconfigure form (then cancelled)."""
+        conf = self.ytmusic_config()
+        if conf is None:
+            return None
+        step = self.call("config/providers/reconfigure", instance_id=conf["instance_id"])
+        try:
+            for entry in step.get("entries", []):
+                if entry.get("key") == "username":
+                    return entry.get("value") or None
+        finally:
+            self.call("config/flows/abort", flow_id=step["flow_id"])
+        return None
+
     def push_ytmusic_cookie(self, cookie: str, username: str | None = None) -> None:
         """Add (first time) or reconfigure the provider with this cookie."""
         conf = self.ytmusic_config()
@@ -110,9 +124,7 @@ class MAClient:
         if step.get("type") != "form":
             raise MAError(f"Unexpected first step from Music Assistant: {step.get('type')}")
         values = {e["key"]: e.get("value", e.get("default_value")) for e in step["entries"]}
-        # Music Assistant refuses to change the account of an existing provider, so only use the label
-        # the user typed when the provider has no account name yet (first-time setup).
-        if username and not values.get("username"):
+        if username:  # whatever the user typed wins; Music Assistant answers if it will not accept it
             values["username"] = username
         if not values.get("username"):
             raise MAError("A YouTube Music account name is needed (any label, for example your Google email)")

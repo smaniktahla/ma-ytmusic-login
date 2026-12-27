@@ -128,7 +128,6 @@ def test_first_time_setup_needs_account_label(store, monkeypatch):
     assert "account name" in w.send().message
     r = w.send("me@example.com")
     assert r.ok and any(c == "config/providers/setup" for c, _ in ma.seen)
-    assert store.get("account_label") == "me@example.com"
 
 
 def test_send_when_not_signed_in(store, monkeypatch):
@@ -211,21 +210,22 @@ def test_extension_folder_is_copied_out(store):
     assert (folder / "manifest.json").exists() and (folder / "background.js").exists()
 
 
-def test_existing_provider_keeps_its_account_name_even_if_a_label_is_given(store, monkeypatch):
-    """Regression: the Account name box used to overwrite the provider's stored username and get rejected."""
+def test_what_the_user_typed_is_sent_and_music_assistant_gets_the_last_word(store, monkeypatch):
+    """The app does not second-guess the box: a different name is sent, and Music Assistant's refusal is shown."""
     ma = FakeMA(18825)
     w = wf(store, 18825); assert w.connect("127.0.0.1:18825", "user", "pw").ok
     monkeypatch.setattr(cdp, "get_all_cookies", lambda *a, **k: COOKIES)
     r = w.send("something-else")
-    assert r.ok, r.message
-    submit = [a for c, a in ma.seen if c == "config/flows/submit"][0]
-    assert submit["values"]["username"] == "me"
+    assert not r.ok and "different account" in r.message
+    assert [a for c, a in ma.seen if c == "config/flows/submit"][0]["values"]["username"] == "something-else"
+    assert w.send("me").ok                      # and the right name works
 
 
-def test_provider_configured_tells_the_window_whether_to_ask_for_a_name(store):
-    FakeMA(18826, configured=False)
+def test_existing_account_name_is_read_and_the_flow_is_cancelled(store):
+    ma = FakeMA(18826)
     w = wf(store, 18826); assert w.connect("127.0.0.1:18826", "user", "pw").ok
-    assert w.provider_configured() is False
-    FakeMA(18827, configured=True)
+    assert w.existing_account_name() == "me"
+    assert any(c == "config/flows/abort" for c, _ in ma.seen)
+    FakeMA(18827, configured=False)
     w2 = wf(store, 18827); assert w2.connect("127.0.0.1:18827", "user", "pw").ok
-    assert w2.provider_configured() is True
+    assert w2.existing_account_name() is None
