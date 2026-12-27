@@ -144,7 +144,7 @@ class App(tk.Tk):
         self.log("Ready. Steps 1 and 2 only need doing once.")
         if not self.wf.server:
             self.after(300, self.on_find)  # first run: look for Music Assistant by itself
-        self.log(self.folder_var.get())
+        self.log(self.folder_var.get(), 2)
         self._step2_done = False
         self.after(100, self._drain)
         self.refresh_step1()
@@ -156,9 +156,10 @@ class App(tk.Tk):
         frame.pack(fill="x", padx=12, pady=6)
         return frame
 
-    def log(self, text: str) -> None:
+    def log(self, text: str, step: int | None = None) -> None:
+        tag = f"STEP {step}" if step else "APP   "
         self.log_text.config(state="normal")
-        self.log_text.insert("end", f"{time.strftime('%H:%M:%S')}  {text}\n")
+        self.log_text.insert("end", f"{time.strftime('%H:%M:%S')}  {tag}  {text}\n")
         self.log_text.see("end")
         self.log_text.config(state="disabled")
 
@@ -181,18 +182,19 @@ class App(tk.Tk):
             pass
         try:
             while True:
-                self.log(self.wf.events.get_nowait())
+                step, text = self.wf.events.get_nowait()
+                self.log(text, step)
         except queue.Empty:
             pass
         self.after(100, self._drain)
 
-    def show(self, label: ttk.Label, result) -> None:
+    def show(self, label: ttk.Label, result, step: int | None = None) -> None:
         if isinstance(result, Exception):
             label.config(text=f"Error: {result}")
-            self.log(f"Error: {result}")
+            self.log(f"Error: {result}", step)
             return
         label.config(text=f"{OK if result.ok else '!'} {result.message}")
-        self.log(result.message)
+        self.log(result.message, step)
 
     # ---- step 1 --------------------------------------------------------------------------
     @staticmethod
@@ -224,7 +226,7 @@ class App(tk.Tk):
     def on_connect(self) -> None:
         self.connect_btn.config(state="disabled")
         self.s1_state.config(text="", foreground="#b00020")
-        self.log("Signing in to Music Assistant...")
+        self.log("Signing in to Music Assistant...", 1)
         url, user, pw = self.server_var.get(), self.user_var.get().strip(), self.pass_var.get()
         self.run_bg(lambda: self.wf.connect(url, user, pw), self.after_connect)
 
@@ -233,17 +235,17 @@ class App(tk.Tk):
         self.pass_var.set("")  # never keep the password around
         if not isinstance(result, Exception) and result.ok:
             self.wf.store.set("username", self.user_var.get().strip())
-            self.log(result.message)
+            self.log(result.message, 1)
             self.refresh_step1()
         else:
             msg = str(result) if isinstance(result, Exception) else result.message
             self.s1_state.config(text=msg)
-            self.log(f"Could not connect: {msg}")
+            self.log(f"Could not connect: {msg}", 1)
 
     def on_find(self) -> None:
         self.find_btn.config(state="disabled")
         self.s1_state.config(text="Looking for Music Assistant on your network...", foreground="#555555")
-        self.log("Looking for Music Assistant on your network...")
+        self.log("Looking for Music Assistant on your network...", 1)
         self.run_bg(discovery.discover, self.after_find)
 
     def after_find(self, result) -> None:
@@ -251,7 +253,7 @@ class App(tk.Tk):
         if isinstance(result, Exception) or not result:
             self.s1_state.config(text="Did not find one automatically. Type its address above.", foreground="#b00020")
             self.log("No Music Assistant found automatically." if not isinstance(result, Exception)
-                     else f"Discovery failed: {result}")
+                     else f"Discovery failed: {result}", 1)
             return
         self.addr_box.config(values=[s.url for s in result])
         if not self.server_var.get().strip():
@@ -259,7 +261,7 @@ class App(tk.Tk):
         names = "; ".join(f"{s.name} at {s.url}" for s in result)
         self.s1_state.config(text=f"Found: {names}" if len(result) > 1 else f"Found {result[0].label}",
                              foreground="#1b5e20")
-        self.log(f"Found Music Assistant: {names}")
+        self.log(f"Found Music Assistant: {names}", 1)
 
     def on_change_server(self) -> None:
         self.wf.disconnect()
@@ -282,29 +284,29 @@ class App(tk.Tk):
         if browser.open_extensions_page(profile):
             self.log("Opened Chrome. If the Extensions page did not load, go to chrome://extensions, turn on "
                      "Developer mode (top right), click Load unpacked, press Ctrl+V and click Select Folder. "
-                     "If Chrome shows its profile picker, choose the same profile there.")
+                     "If Chrome shows its profile picker, choose the same profile there.", 2)
         else:
-            self.log("Chrome was not found. Open Chrome yourself and follow the same steps.")
+            self.log("Chrome was not found. Open Chrome yourself and follow the same steps.", 2)
 
     def on_copy_url(self) -> None:
         self.clipboard_clear()
         self.clipboard_append(self.url_var.get())
-        self.log("Copied chrome://extensions. Use 'Copy folder again' before the Load unpacked step.")
+        self.log("Copied chrome://extensions. Use 'Copy folder again' before the Load unpacked step.", 2)
 
     def on_copy_folder(self) -> None:
         self.clipboard_clear()
         self.clipboard_append(self.folder_var.get().replace("Extension files: ", ""))
-        self.log("Copied the extension folder. Paste it with Ctrl+V in the Load unpacked dialog.")
+        self.log("Copied the extension folder. Paste it with Ctrl+V in the Load unpacked dialog.", 2)
 
     def on_open(self) -> None:
-        self.run_bg(self.wf.open_signin_window, lambda r: self.show(self.s2_state, r))
+        self.run_bg(self.wf.open_signin_window, lambda r: self.show(self.s2_state, r, 2))
 
     def poll_signin(self) -> None:
         def done(signed_in):
             if signed_in is True and not self._step2_done:
                 self._step2_done = True
                 self.s2_state.config(text=f"{OK} Chrome is linked and signed in to YouTube. Step 2 done.")
-                self.log("Chrome is linked and signed in to YouTube. Step 2 done.")
+                self.log("Chrome is linked and signed in to YouTube. Step 2 done.", 2)
                 self.refresh_gating()
             auto = self.wf.last_auto
             if auto is not None and auto is not self._shown_auto:
@@ -317,34 +319,34 @@ class App(tk.Tk):
     def on_send(self) -> None:
         self.send_btn.config(state="disabled")
         self.s3_state.config(text=f"{WAIT} Sending...")
-        self.log("Sending your YouTube session to Music Assistant...")
+        self.log("Sending your YouTube session to Music Assistant...", 3)
         label = self.label_var.get().strip() or None
         self.run_bg(lambda: self.wf.send(label), self.after_send)
 
     def after_send(self, result) -> None:
         self.send_btn.config(state="normal")
-        self.show(self.s3_state, result)
+        self.show(self.s3_state, result, 3)
 
     def on_tray_toggle(self) -> None:
         self.wf.store.set("tray", "1" if self.tray_var.get() else "0")
         self.log("The app will " + ("keep running in the system tray when closed." if self.tray_var.get()
-                                    else "quit when this window is closed."))
+                                    else "quit when this window is closed."), 3)
 
     def autofill_account(self) -> None:
         """Fill in the account name from Music Assistant if the box is empty. Never overwrite what you typed."""
         def done(name):
             if isinstance(name, str) and name and not self.label_var.get().strip():
                 self.label_var.set(name)
-                self.log(f"Filled in the account name from Music Assistant: {name}")
+                self.log(f"Filled in the account name from Music Assistant: {name}", 3)
         self.run_bg(self.wf.existing_account_name, done)
 
     def on_auto_toggle(self) -> None:
         self.wf.auto_send = self.auto_var.get()
-        self.log("Automatic updates " + ("on." if self.wf.auto_send else "off."))
+        self.log("Automatic updates " + ("on." if self.wf.auto_send else "off."), 3)
 
     def on_status(self) -> None:
         self.s3_state.config(text=f"{WAIT} Checking...")
-        self.run_bg(self.wf.check_status, lambda r: self.show(self.s3_state, r))
+        self.run_bg(self.wf.check_status, lambda r: self.show(self.s3_state, r, 3))
 
     def on_close(self) -> None:
         """Closing the window hides it to the tray while automatic updates are on, otherwise quits."""

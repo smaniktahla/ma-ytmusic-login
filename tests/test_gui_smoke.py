@@ -165,3 +165,26 @@ def test_account_name_is_filled_in_but_never_overwrites_the_user(tmp_path):
         assert app.label_row.winfo_manager() == "pack"
     finally:
         app.quit_app(); del app; gc.collect()
+
+
+@pytest.mark.skipif(not os.environ.get("DISPLAY"), reason="no display (run with xvfb-run)")
+def test_every_log_line_names_its_step(tmp_path):
+    from ytlogin.gui import App
+
+    FakeMA(18872)
+    app = App(Workflow(SettingsStore(tmp_path, use_keyring=False), receiver_port=19872), tray_factory=FakeTray)
+    try:
+        app.server_var.set("127.0.0.1:18872"); app.user_var.set("user"); app.pass_var.set("pw")
+        app.connect_btn.invoke(); _pump(app, 2.5)
+        app.wf.receiver.header, app.wf.receiver.received_at = "__Secure-3PAPISID=a; SID=1", time.time()
+        _pump(app, 4.0)
+        app.send_btn.invoke(); _pump(app, 3.0)
+        lines = [l for l in app.log_text.get("1.0", "end").splitlines() if l.strip()]
+        assert all(l[8:10] == "  " and l[10:16] in ("STEP 1", "STEP 2", "STEP 3", "APP   ") and l[16:18] == "  " for l in lines), lines
+        text = "\n".join(lines)
+        assert "STEP 1  Signing in to Music Assistant" in text
+        assert "STEP 2  Chrome is linked" in text
+        assert "STEP 3  Sending your YouTube session" in text
+        assert "APP     Ready." in text
+    finally:
+        app.quit_app(); del app; gc.collect()

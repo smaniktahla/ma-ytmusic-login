@@ -43,12 +43,12 @@ class Workflow:
         self.last_auto: Result | None = None
         self._sent_header: str | None = None
         kwargs = {} if receiver_port is None else {"port": receiver_port}
-        self.events: queue.Queue[str] = queue.Queue()
-        self.receiver = Receiver(on_cookie=self._on_cookie, on_event=self.note, **kwargs)
+        self.events: queue.Queue[tuple[int | None, str]] = queue.Queue()
+        self.receiver = Receiver(on_cookie=self._on_cookie, on_event=lambda text: self.note(text, 2), **kwargs)
 
-    def note(self, text: str) -> None:
-        """Something worth showing in the window's activity log."""
-        self.events.put(text)
+    def note(self, text: str, step: int | None = None) -> None:
+        """Something worth showing in the window's activity log, tagged with the step it belongs to."""
+        self.events.put((step, text))
 
     # ---- step 1: Music Assistant ------------------------------------------------------
     @property
@@ -112,9 +112,9 @@ class Workflow:
         threading.Thread(target=self._auto_send, daemon=True).start()
 
     def _auto_send(self) -> None:
-        self.note("Your YouTube session changed. Sending the new one to Music Assistant...")
+        self.note("Your YouTube session changed. Sending the new one to Music Assistant...", 3)
         self.last_auto = self.send()
-        self.note(f"Automatic update: {self.last_auto.message}")
+        self.note(f"Automatic update: {self.last_auto.message}", 3)
 
     # ---- fallback: a separate sign-in window (no extension) ---------------------------
     def open_signin_window(self) -> Result:
