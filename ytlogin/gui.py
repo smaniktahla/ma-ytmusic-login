@@ -13,14 +13,17 @@ import tkinter as tk
 from tkinter import ttk
 
 from . import browser, discovery
+from .tray import Tray
 from .workflow import Workflow
 
 OK, WAIT = "✔", "…"
 
 
 class App(tk.Tk):
-    def __init__(self, workflow: Workflow | None = None) -> None:
+    def __init__(self, workflow: Workflow | None = None, tray_factory=Tray) -> None:
         super().__init__()
+        self._tray_factory = tray_factory
+        self._tray = None
         self.wf = workflow or Workflow()
         self.title("YouTube Music login for Music Assistant")
         self.geometry("640x860")
@@ -119,7 +122,7 @@ class App(tk.Tk):
         self.send_btn.pack(side="left")
         ttk.Button(row, text="Check status", command=self.on_status).pack(side="left", padx=8)
         self.auto_var = tk.BooleanVar(value=True)
-        ttk.Checkbutton(self.s3, text="Keep Music Assistant updated automatically while this window is open",
+        ttk.Checkbutton(self.s3, text="Keep Music Assistant updated automatically (keeps running in the system tray when you close this window)",
                         variable=self.auto_var, command=self.on_auto_toggle).pack(anchor="w", **pad)
         self.s3_state = ttk.Label(self.s3, text="", wraplength=580)
         self.s3_state.pack(anchor="w", **pad)
@@ -323,6 +326,28 @@ class App(tk.Tk):
         self.run_bg(self.wf.check_status, lambda r: self.show(self.s3_state, r))
 
     def on_close(self) -> None:
+        """Closing the window hides it to the tray while automatic updates are on, otherwise quits."""
+        if self.wf.auto_send and self.wf.is_connected() and self._step2_done and self._tray is None:
+            tray = self._tray_factory(lambda: self._results.put((lambda _: self.show_window(), None)),
+                                      lambda: self._results.put((lambda _: self.quit_app(), None)))
+            if tray.start():
+                self._tray = tray
+                self.withdraw()
+                tray.notify("Still running in the tray, keeping YouTube Music logged in. Right-click to quit.")
+                return
+        self.quit_app()
+
+    def show_window(self) -> None:
+        if self._tray is not None:
+            self._tray.stop()
+            self._tray = None
+        self.deiconify()
+        self.lift()
+
+    def quit_app(self) -> None:
+        if self._tray is not None:
+            self._tray.stop()
+            self._tray = None
         self.wf.receiver.stop()
         self.destroy()
 

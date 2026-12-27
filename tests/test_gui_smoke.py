@@ -39,7 +39,7 @@ def test_full_flow_through_the_window(tmp_path, monkeypatch):
         app.send_btn.invoke(); _pump(app, 3.0)
         assert "loading in Music Assistant" in app.s3_state.cget("text")
     finally:
-        app.on_close()
+        app.quit_app()
         del app
         gc.collect()
 
@@ -56,7 +56,7 @@ def test_window_shows_chrome_session_from_extension(tmp_path):
         assert "Step 2 done" in app.log_text.get("1.0", "end")
         assert os.path.exists(os.path.join(app.folder_var.get().replace("Extension files: ", ""), "manifest.json"))
     finally:
-        app.on_close()
+        app.quit_app()
         del app
         gc.collect()
 
@@ -82,7 +82,7 @@ def test_steps_are_numbered_and_gated_and_setup_copies_the_folder(tmp_path, monk
         app.on_copy_folder(); app.update()
         assert app.clipboard_get().endswith("extension")
     finally:
-        app.on_close()
+        app.quit_app()
         del app
         gc.collect()
 
@@ -101,6 +101,37 @@ def test_first_run_discovers_and_fills_the_address(tmp_path, monkeypatch):
         assert app.server_var.get() == "http://192.168.0.20:8095"
         assert "Found" in app.s1_state.cget("text") and "Home MA" in app.log_text.get("1.0", "end")
     finally:
-        app.on_close()
+        app.quit_app()
         del app
+        gc.collect()
+
+
+class FakeTray:
+    started = False
+    def __init__(self, on_open, on_quit): self.on_open, self.on_quit, self.stopped = on_open, on_quit, False
+    def start(self): FakeTray.started = True; return True
+    def notify(self, text): self.note = text
+    def stop(self): self.stopped = True
+
+
+@pytest.mark.skipif(not os.environ.get("DISPLAY"), reason="no display (run with xvfb-run)")
+def test_closing_the_window_hides_to_tray_when_auto_updates_are_on(tmp_path):
+    from ytlogin.gui import App
+
+    FakeMA(18841)
+    app = App(Workflow(SettingsStore(tmp_path, use_keyring=False), receiver_port=19841), tray_factory=FakeTray)
+    try:
+        app.server_var.set("127.0.0.1:18841"); app.user_var.set("user"); app.pass_var.set("pw")
+        app.connect_btn.invoke(); _pump(app, 2.0)
+        app._step2_done = True
+        app.on_close(); app.update()
+        assert FakeTray.started and app._tray is not None and app.state() == "withdrawn"
+        assert app.wf.receiver._server is not None            # still listening for the extension
+        app._tray.on_open(); _pump(app, 0.5)                   # "Open" from the tray menu
+        assert app.state() == "normal" and app._tray is None
+        app.auto_var.set(False); app.on_auto_toggle()
+        app.on_close()                                         # auto-updates off: just quits
+    finally:
+        try: app.quit_app()
+        except Exception: pass
         gc.collect()

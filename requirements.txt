@@ -1,3 +1,5 @@
 websocket-client>=1.8
 keyring>=25
 zeroconf>=0.130
+pystray>=0.19
+Pillow>=10
