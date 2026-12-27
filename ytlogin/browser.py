@@ -68,9 +68,38 @@ def find_chrome() -> str | None:
     return shutil.which("google-chrome") or shutil.which("chrome")
 
 
-def open_extensions_page() -> bool:
+def chrome_user_data_dir() -> Path:
+    base = os.environ.get("LOCALAPPDATA")
+    return Path(base) / "Google/Chrome/User Data" if base else Path.home() / ".config/google-chrome"
+
+
+def chrome_profiles(user_data: Path | None = None) -> list[tuple[str, str]]:
+    """[(profile_dir, label)] from Chrome's Local State, last used first. Label shows the signed-in account."""
+    import json  # noqa: PLC0415
+
+    try:
+        state = json.loads(((user_data or chrome_user_data_dir()) / "Local State").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return []
+    info = state.get("profile", {}).get("info_cache", {})
+    last = state.get("profile", {}).get("last_used")
+    out = []
+    for directory, meta in info.items():
+        name = meta.get("name") or directory
+        account = meta.get("user_name") or ""
+        out.append((directory, f"{name} ({account})" if account else f"{name} (not signed in to Chrome)"))
+    out.sort(key=lambda p: (p[0] != last, p[1].lower()))
+    return out
+
+
+def open_extensions_page(profile_dir: str | None = None) -> bool:
+    """Open chrome://extensions in the given profile. Without a profile Chrome shows its profile picker."""
     exe = find_chrome()
     if exe is None:
         return False
-    subprocess.Popen([exe, "chrome://extensions"])  # noqa: S603
+    cmd = [exe]
+    if profile_dir:
+        cmd.append(f"--profile-directory={profile_dir}")
+    cmd.append("chrome://extensions")
+    subprocess.Popen(cmd)  # noqa: S603
     return True

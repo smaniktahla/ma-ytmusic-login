@@ -1,16 +1,22 @@
-"""The window: three numbered steps, each with a tick when done. All logic is in workflow.py."""
+"""The window: three numbered steps, each with a tick when done, plus an activity log.
+All logic is in workflow.py."""
 
 from __future__ import annotations
 
+import os
 import queue
+import subprocess
+import sys
 import threading
+import time
 import tkinter as tk
 from tkinter import ttk
 
+from . import browser
 from .workflow import Workflow
 
 DEFAULT_SERVER = "10.10.10.105"
-OK, WAIT, TODO = "✔", "…", "•"
+OK, WAIT = "✔", "…"
 
 
 class App(tk.Tk):
@@ -18,12 +24,19 @@ class App(tk.Tk):
         super().__init__()
         self.wf = workflow or Workflow()
         self.title("YouTube Music login for Music Assistant")
-        self.geometry("580x700")
-        self.minsize(540, 660)
+        self.geometry("640x860")
+        self.minsize(600, 780)
         pad = {"padx": 12, "pady": 4}
 
+        # ---- activity log (packed first, at the bottom, so it keeps its space) ----
+        self.logbox = ttk.LabelFrame(self, text="What's happening")
+        self.logbox.pack(side="bottom", fill="both", expand=True, padx=12, pady=6)
+        self.log_text = tk.Text(self.logbox, height=6, wrap="word", state="disabled", background="#fafafa")
+        self.log_text.pack(fill="both", expand=True, padx=8, pady=6)
+
+
         # ---- step 1 ----
-        self.s1 = self._section("1. Music Assistant")
+        self.s1 = self._section("Step 1 of 3:  Connect to Music Assistant")
         self.server_var = tk.StringVar(value=self.wf.server or DEFAULT_SERVER)
         self.user_var = tk.StringVar(value=self.wf.store.get("username", ""))
         self.pass_var = tk.StringVar()
@@ -33,11 +46,11 @@ class App(tk.Tk):
             ("Address", self.server_var, False), ("Username", self.user_var, False), ("Password", self.pass_var, True)]):
             ttk.Label(self.s1_form, text=label, width=10).grid(row=r, column=0, sticky="w")
             ttk.Entry(self.s1_form, textvariable=var, show="*" if secret else "", width=34).grid(row=r, column=1, sticky="we")
-        self.connect_btn = ttk.Button(self.s1_form, text="Connect", command=self.on_connect)
         ttk.Label(self.s1_form, text="Just the IP is fine, e.g. 10.10.10.105 (port 8095 is added for you)",
                   foreground="#555555").grid(row=3, column=1, sticky="w")
+        self.connect_btn = ttk.Button(self.s1_form, text="Connect", command=self.on_connect)
         self.connect_btn.grid(row=4, column=1, sticky="w", pady=4)
-        self.s1_state = ttk.Label(self.s1_form, text="", wraplength=380, foreground="#b00020")
+        self.s1_state = ttk.Label(self.s1_form, text="", wraplength=420, foreground="#b00020")
         self.s1_state.grid(row=5, column=1, sticky="w")
         self.s1_done = ttk.Frame(self.s1)
         self.s1_done_label = ttk.Label(self.s1_done, text="")
@@ -45,26 +58,41 @@ class App(tk.Tk):
         ttk.Button(self.s1_done, text="Change", command=self.on_change_server).pack(side="left", padx=8)
 
         # ---- step 2 ----
-        self.s2 = self._section("2. Use the YouTube session you're already signed in with")
-        self.s2_help = ttk.Label(
-            self.s2, wraplength=500, justify="left",
-            text="One time only: add the small helper extension to Chrome. After that it shares the YouTube "
-                 "session Chrome already has. No second sign-in.\n"
-                 "In Chrome: turn on Developer mode (top right), click Load unpacked, and choose the folder "
-                 "that opens.")
-        self.s2_help.pack(anchor="w", **pad)
-        row2 = ttk.Frame(self.s2)
-        row2.pack(anchor="w", **pad)
-        ttk.Button(row2, text="Show extension folder", command=self.on_show_extension).pack(side="left")
-        ttk.Button(row2, text="Open Chrome extensions page", command=self.on_open_extensions).pack(side="left", padx=8)
-        self.s2_state = ttk.Label(self.s2, text=f"{WAIT} Waiting for Chrome to report a YouTube session...")
+        self.s2 = self._section("Step 2 of 3:  Link the Chrome profile that is signed in to YouTube Music")
+        ttk.Label(self.s2, wraplength=580, justify="left",
+                  text="A small helper extension, added once, lets this app use the YouTube session Chrome already "
+                       "has. No second sign-in.").pack(anchor="w", **pad)
+        prow = ttk.Frame(self.s2)
+        prow.pack(anchor="w", **pad)
+        ttk.Label(prow, text="Chrome profile:").pack(side="left")
+        self.profiles = browser.chrome_profiles()
+        self.profile_var = tk.StringVar()
+        labels = [label for _, label in self.profiles] or ["(Chrome profiles not found)"]
+        self.profile_box = ttk.Combobox(prow, textvariable=self.profile_var, values=labels, state="readonly", width=36)
+        saved = self.wf.store.get("chrome_profile", "")
+        pick = next((i for i, (d, _) in enumerate(self.profiles) if d == saved), 0)
+        self.profile_box.current(pick)
+        self.profile_box.pack(side="left", padx=6)
+        self.profile_box.bind("<<ComboboxSelected>>", lambda _e: self.on_profile_change())
+
+        self.setup_btn = ttk.Button(self.s2, text="Set up Chrome", command=self.on_setup_chrome)
+        self.setup_btn.pack(anchor="w", padx=12, pady=(8, 2))
+        ttk.Label(self.s2, justify="left", wraplength=580,
+                  text="Chrome opens its Extensions page. There:\n"
+                       "   1.  Turn on  Developer mode  (top right).\n"
+                       "   2.  Click  Load unpacked.\n"
+                       "   3.  Press  Ctrl+V  and click  Select Folder  (the app already copied it)."
+                  ).pack(anchor="w", padx=12, pady=(2, 4))
+        self.folder_var = tk.StringVar()  # shown in the log, not as a step
+        self.s2_state = ttk.Label(self.s2, wraplength=580,
+                                  text=f"{WAIT} Waiting for the extension to report a YouTube session...")
         self.s2_state.pack(anchor="w", **pad)
         self.signin_btn = ttk.Button(self.s2, text="No extension? Use a separate sign-in window instead",
                                      command=self.on_open)
         self.signin_btn.pack(anchor="w", **pad)
 
         # ---- step 3 ----
-        self.s3 = self._section("3. Send to Music Assistant")
+        self.s3 = self._section("Step 3 of 3:  Send it to Music Assistant")
         self.label_var = tk.StringVar(value=self.wf.store.get("account_label", ""))
         self.label_row = ttk.Frame(self.s3)
         ttk.Label(self.label_row, text="Account name (first time only)").pack(side="left")
@@ -78,13 +106,20 @@ class App(tk.Tk):
         self.auto_var = tk.BooleanVar(value=True)
         ttk.Checkbutton(self.s3, text="Keep Music Assistant updated automatically while this window is open",
                         variable=self.auto_var, command=self.on_auto_toggle).pack(anchor="w", **pad)
-        self.s3_state = ttk.Label(self.s3, text="", wraplength=500)
+        self.s3_state = ttk.Label(self.s3, text="", wraplength=580)
         self.s3_state.pack(anchor="w", **pad)
 
         self._results: queue.Queue = queue.Queue()
+        self._shown_auto = None
         self.wf.start_receiver()
         self.protocol("WM_DELETE_WINDOW", self.on_close)
-        self._shown_auto = None
+        try:
+            self.folder_var.set(f"Extension files: {self.wf.extension_folder()}")
+        except OSError as err:
+            self.folder_var.set(f"Extension files: could not be prepared ({err})")
+        self.log("Ready. Steps 1 and 2 only need doing once.")
+        self.log(self.folder_var.get())
+        self._step2_done = False
         self.after(100, self._drain)
         self.refresh_step1()
         self.after(1500, self.poll_signin)
@@ -92,8 +127,14 @@ class App(tk.Tk):
     # ---- helpers -------------------------------------------------------------------------
     def _section(self, title: str) -> ttk.LabelFrame:
         frame = ttk.LabelFrame(self, text=title)
-        frame.pack(fill="x", padx=12, pady=8)
+        frame.pack(fill="x", padx=12, pady=6)
         return frame
+
+    def log(self, text: str) -> None:
+        self.log_text.config(state="normal")
+        self.log_text.insert("end", f"{time.strftime('%H:%M:%S')}  {text}\n")
+        self.log_text.see("end")
+        self.log_text.config(state="disabled")
 
     def run_bg(self, work, done) -> None:
         """Run work() off the UI thread, then done(result) on it."""
@@ -112,16 +153,38 @@ class App(tk.Tk):
                 done(result)
         except queue.Empty:
             pass
+        try:
+            while True:
+                self.log(self.wf.events.get_nowait())
+        except queue.Empty:
+            pass
         self.after(100, self._drain)
 
     def show(self, label: ttk.Label, result) -> None:
         if isinstance(result, Exception):
             label.config(text=f"Error: {result}")
+            self.log(f"Error: {result}")
             return
         label.config(text=f"{OK if result.ok else '!'} {result.message}")
+        self.log(result.message)
 
     # ---- step 1 --------------------------------------------------------------------------
+    @staticmethod
+    def _enable(frame, enabled: bool) -> None:
+        for child in frame.winfo_children():
+            try:
+                child.state(["!disabled"] if enabled else ["disabled"])
+            except (AttributeError, tk.TclError):
+                pass
+            App._enable(child, enabled)
+
+    def refresh_gating(self) -> None:
+        connected = self.wf.is_connected()
+        self._enable(self.s2, connected)
+        self._enable(self.s3, connected and self._step2_done)
+
     def refresh_step1(self) -> None:
+        self.refresh_gating()
         if self.wf.is_connected():
             self.s1_form.pack_forget()
             self.s1_done_label.config(text=f"{OK} Connected to {self.wf.server}")
@@ -133,6 +196,7 @@ class App(tk.Tk):
     def on_connect(self) -> None:
         self.connect_btn.config(state="disabled")
         self.s1_state.config(text="")
+        self.log("Signing in to Music Assistant...")
         url, user, pw = self.server_var.get(), self.user_var.get().strip(), self.pass_var.get()
         self.run_bg(lambda: self.wf.connect(url, user, pw), self.after_connect)
 
@@ -141,46 +205,52 @@ class App(tk.Tk):
         self.pass_var.set("")  # never keep the password around
         if not isinstance(result, Exception) and result.ok:
             self.wf.store.set("username", self.user_var.get().strip())
+            self.log(result.message)
             self.refresh_step1()
         else:
-            self.s1_state.config(text=str(result) if isinstance(result, Exception) else result.message)
+            msg = str(result) if isinstance(result, Exception) else result.message
+            self.s1_state.config(text=msg)
+            self.log(f"Could not connect: {msg}")
 
     def on_change_server(self) -> None:
         self.wf.disconnect()
         self.refresh_step1()
 
     # ---- step 2 --------------------------------------------------------------------------
-    def on_show_extension(self) -> None:
-        import os, subprocess, sys  # noqa: E401, PLC0415
-        try:
-            folder = self.wf.extension_folder()
-        except OSError as err:
-            self.s2_state.config(text=f"Error: {err}")
-            return
-        self.clipboard_clear()
-        self.clipboard_append(str(folder))  # so you can paste it into Chrome's folder picker
-        self.s2_state.config(text=f"{OK} Folder opened (its path is also on your clipboard): {folder}")
-        if sys.platform == "win32":
-            os.startfile(folder)  # noqa: S606
-        else:
-            subprocess.Popen(["xdg-open", str(folder)])  # noqa: S603, S607
+    def selected_profile(self) -> str | None:
+        i = self.profile_box.current()
+        return self.profiles[i][0] if 0 <= i < len(self.profiles) else None
 
-    def on_open_extensions(self) -> None:
-        from . import browser  # noqa: PLC0415
-        if not browser.open_extensions_page():
-            self.s2_state.config(text="Chrome was not found. Open chrome://extensions in your browser yourself.")
+    def on_profile_change(self) -> None:
+        self.wf.store.set("chrome_profile", self.selected_profile() or "")
+
+    def on_setup_chrome(self) -> None:
+        """One click: put the extension folder on the clipboard and open Chrome's Extensions page."""
+        folder = self.folder_var.get().replace("Extension files: ", "")
+        self.clipboard_clear()
+        self.clipboard_append(folder)
+        profile = self.selected_profile()
+        if browser.open_extensions_page(profile):
+            self.log("Opened Chrome's Extensions page. Turn on Developer mode, click Load unpacked, "
+                     "press Ctrl+V and click Select Folder. If Chrome shows its profile picker instead, "
+                     "choose the same profile there.")
+        else:
+            self.log("Chrome was not found. Open chrome://extensions in your browser, then follow the same steps.")
 
     def on_open(self) -> None:
         self.run_bg(self.wf.open_signin_window, lambda r: self.show(self.s2_state, r))
 
     def poll_signin(self) -> None:
         def done(signed_in):
-            if signed_in is True:
-                self.s2_state.config(text=f"{OK} Chrome is signed in to YouTube. Ready to send.")
+            if signed_in is True and not self._step2_done:
+                self._step2_done = True
+                self.s2_state.config(text=f"{OK} Chrome is linked and signed in to YouTube. Step 2 done.")
+                self.log("Chrome is linked and signed in to YouTube. Step 2 done.")
+                self.refresh_gating()
             auto = self.wf.last_auto
             if auto is not None and auto is not self._shown_auto:
                 self._shown_auto = auto
-                self.show(self.s3_state, auto)
+                self.s3_state.config(text=f"{OK if auto.ok else '!'} {auto.message}")
             self.after(3000, self.poll_signin)
         self.run_bg(self.wf.signin_state, done)
 
@@ -188,6 +258,7 @@ class App(tk.Tk):
     def on_send(self) -> None:
         self.send_btn.config(state="disabled")
         self.s3_state.config(text=f"{WAIT} Sending...")
+        self.log("Sending your YouTube session to Music Assistant...")
         label = self.label_var.get().strip() or None
         self.run_bg(lambda: self.wf.send(label), self.after_send)
 
@@ -197,14 +268,15 @@ class App(tk.Tk):
 
     def on_auto_toggle(self) -> None:
         self.wf.auto_send = self.auto_var.get()
-
-    def on_close(self) -> None:
-        self.wf.receiver.stop()
-        self.destroy()
+        self.log("Automatic updates " + ("on." if self.wf.auto_send else "off."))
 
     def on_status(self) -> None:
         self.s3_state.config(text=f"{WAIT} Checking...")
         self.run_bg(self.wf.check_status, lambda r: self.show(self.s3_state, r))
+
+    def on_close(self) -> None:
+        self.wf.receiver.stop()
+        self.destroy()
 
 
 def main() -> None:

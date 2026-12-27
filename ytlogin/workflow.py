@@ -7,6 +7,7 @@ Step 3  send()              read the cookies, give them to Music Assistant, conf
 
 from __future__ import annotations
 
+import queue
 import shutil
 import sys
 import threading
@@ -42,7 +43,12 @@ class Workflow:
         self.last_auto: Result | None = None
         self._sent_header: str | None = None
         kwargs = {} if receiver_port is None else {"port": receiver_port}
-        self.receiver = Receiver(on_cookie=self._on_cookie, **kwargs)
+        self.events: queue.Queue[str] = queue.Queue()
+        self.receiver = Receiver(on_cookie=self._on_cookie, on_event=self.note, **kwargs)
+
+    def note(self, text: str) -> None:
+        """Something worth showing in the window's activity log."""
+        self.events.put(text)
 
     # ---- step 1: Music Assistant ------------------------------------------------------
     @property
@@ -106,7 +112,9 @@ class Workflow:
         threading.Thread(target=self._auto_send, daemon=True).start()
 
     def _auto_send(self) -> None:
+        self.note("Your YouTube session changed. Sending the new one to Music Assistant...")
         self.last_auto = self.send()
+        self.note(f"Automatic update: {self.last_auto.message}")
 
     # ---- fallback: a separate sign-in window (no extension) ---------------------------
     def open_signin_window(self) -> Result:

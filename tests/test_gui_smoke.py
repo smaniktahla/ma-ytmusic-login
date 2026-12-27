@@ -52,7 +52,31 @@ def test_window_shows_chrome_session_from_extension(tmp_path):
     try:
         app.wf.receiver.header, app.wf.receiver.received_at = "__Secure-3PAPISID=a; SID=1", time.time()
         _pump(app, 4.0)
-        assert "Chrome is signed in" in app.s2_state.cget("text")
+        assert "Step 2 done" in app.s2_state.cget("text")
+        assert "Step 2 done" in app.log_text.get("1.0", "end")
+        assert os.path.exists(os.path.join(app.folder_var.get().replace("Extension files: ", ""), "manifest.json"))
+    finally:
+        app.on_close()
+        del app
+        gc.collect()
+
+
+@pytest.mark.skipif(not os.environ.get("DISPLAY"), reason="no display (run with xvfb-run)")
+def test_steps_are_numbered_and_gated_and_setup_copies_the_folder(tmp_path, monkeypatch):
+    from ytlogin import browser
+    from ytlogin.gui import App
+
+    opened = []
+    monkeypatch.setattr(browser, "open_extensions_page", lambda profile=None: opened.append(profile) or True)
+    app = App(Workflow(SettingsStore(tmp_path, use_keyring=False), receiver_port=19833))
+    try:
+        titles = [app.s1.cget("text"), app.s2.cget("text"), app.s3.cget("text")]
+        assert [t.split(":")[0] for t in titles] == ["Step 1 of 3", "Step 2 of 3", "Step 3 of 3"]
+        app.update()
+        assert "disabled" in app.setup_btn.state() and "disabled" in app.send_btn.state()  # nothing before step 1
+        app.setup_btn.state(["!disabled"])
+        app.setup_btn.invoke(); app.update()
+        assert opened and app.clipboard_get().endswith("extension")
     finally:
         app.on_close()
         del app

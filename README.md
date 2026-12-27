@@ -8,11 +8,14 @@ password.
 
 ## How it works (all inside the app)
 
+The window has three numbered steps. Each is greyed out until the one before it is done, and a "What's happening" log shows every event.
+
 1. **Music Assistant.** Type the address, username and password once. The app signs in, creates its own
    long-lived token, saves the token (Windows Credential Manager) and forgets the password. No token
    pages, files or permissions to deal with.
-2. **Your signed-in Chrome.** One-time: add the small bundled extension (`extension/`) to Chrome (Developer mode,
-   Load unpacked; the app opens the folder and the extensions page for you). The extension runs inside the Chrome
+2. **Your signed-in Chrome.** One-time: pick the Chrome profile that is signed in to YouTube, click **Set up Chrome**
+   (it opens that profile's Extensions page and copies the extension folder to the clipboard), then in Chrome turn on
+   Developer mode, click Load unpacked and press Ctrl+V. The extension runs inside the Chrome
    you already use, reads the YouTube cookies and posts them to the app over `127.0.0.1` only. No second sign-in.
    It re-sends when YouTube rotates the cookies, so Music Assistant stays in sync while the app is open.
    (A separate sign-in window is still there as a fallback for machines without Chrome.)

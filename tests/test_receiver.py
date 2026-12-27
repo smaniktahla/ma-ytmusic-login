@@ -55,3 +55,15 @@ def test_garbage_is_rejected(rx):
 def test_ping(rx):
     with urllib.request.urlopen("http://127.0.0.1:18851/ping", timeout=3) as r:
         assert json.load(r)["app"] == "ma-ytmusic-login"
+
+
+def test_events_report_signed_out_and_signed_in():
+    ev = []
+    r = Receiver(18852, on_event=ev.append); r.start()
+    try:
+        post(18852, {"cookies": [{"name": "SID", "value": "1", "domain": ".youtube.com"}]})
+        post(18852, {"cookies": C})
+        post(18852, {"cookies": C})  # repeat: no new event
+    finally:
+        r.stop()
+    assert len(ev) == 2 and "not signed in" in ev[0] and "signed-in" in ev[1]
