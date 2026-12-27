@@ -36,5 +36,6 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create "$GITHUB_REF_NAME" dist/YouTubeMusicLogin.exe dist/YouTubeMusicLogin.exe.sha256 \
+          python scripts/package_extension.py dist
+          gh release create "$GITHUB_REF_NAME" dist/YouTubeMusicLogin.exe dist/YouTubeMusicLogin.exe.sha256 dist/*.zip \
             --title "$GITHUB_REF_NAME" --prerelease --generate-notes
