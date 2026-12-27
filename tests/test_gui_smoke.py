@@ -77,6 +77,10 @@ def test_steps_are_numbered_and_gated_and_setup_copies_the_folder(tmp_path, monk
         app.setup_btn.state(["!disabled"])
         app.setup_btn.invoke(); app.update()
         assert opened and app.clipboard_get().endswith("extension")
+        app.on_copy_url(); app.update()
+        assert app.clipboard_get() == "chrome://extensions"
+        app.on_copy_folder(); app.update()
+        assert app.clipboard_get().endswith("extension")
     finally:
         app.on_close()
         del app

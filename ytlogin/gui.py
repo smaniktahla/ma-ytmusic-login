@@ -77,14 +77,22 @@ class App(tk.Tk):
 
         self.setup_btn = ttk.Button(self.s2, text="Open Chrome", command=self.on_setup_chrome)
         self.setup_btn.pack(anchor="w", padx=12, pady=(8, 2))
-        ttk.Label(self.s2, justify="left", wraplength=580,
-                  text="Then, in that Chrome window:\n"
-                       "   1.  Click the address bar, type  chrome://extensions  and press Enter.\n"
-                       "        (Chrome does not let other programs open that page for you.)\n"
-                       "   2.  Turn on the  Developer mode  switch at the top right of that page.\n"
-                       "   3.  Click  Load unpacked,  press  Ctrl+V  in the folder box, click  Select Folder.\n"
-                       "        (The app has already copied the folder for you.)"
-                  ).pack(anchor="w", padx=12, pady=(2, 4))
+        ttk.Label(self.s2, text="Then, in that Chrome window:").pack(anchor="w", padx=12, pady=(2, 0))
+        ttk.Label(self.s2, wraplength=560, justify="left",
+                  text="1.  If the Extensions page doesn't load in Chrome, navigate to this address "
+                       "(click the address bar, paste, press Enter):").pack(anchor="w", padx=28, pady=(2, 0))
+        urow = ttk.Frame(self.s2)
+        urow.pack(anchor="w", padx=44, pady=2)
+        self.url_var = tk.StringVar(value="chrome://extensions")
+        ttk.Entry(urow, textvariable=self.url_var, state="readonly", width=26).pack(side="left")
+        ttk.Button(urow, text="Copy", command=self.on_copy_url).pack(side="left", padx=6)
+        ttk.Label(self.s2, wraplength=560, justify="left",
+                  text="2.  Turn on the  Developer mode  switch at the top right of that page.").pack(anchor="w", padx=28, pady=(4, 0))
+        ttk.Label(self.s2, wraplength=560, justify="left",
+                  text="3.  Click  Load unpacked,  press  Ctrl+V  in the folder box and click  Select Folder.  "
+                       "(The app already copied the folder. If you copied something else since, use the button.)"
+                  ).pack(anchor="w", padx=28, pady=(4, 0))
+        ttk.Button(self.s2, text="Copy folder again", command=self.on_copy_folder).pack(anchor="w", padx=44, pady=(2, 6))
         self.folder_var = tk.StringVar()  # shown in the log, not as a step
         self.s2_state = ttk.Label(self.s2, wraplength=580,
                                   text=f"{WAIT} Waiting for the extension to report a YouTube session...")
@@ -233,11 +241,21 @@ class App(tk.Tk):
         self.clipboard_append(folder)
         profile = self.selected_profile()
         if browser.open_extensions_page(profile):
-            self.log("Opened Chrome. In its address bar type chrome://extensions and press Enter, turn on "
+            self.log("Opened Chrome. If the Extensions page did not load, go to chrome://extensions, turn on "
                      "Developer mode (top right), click Load unpacked, press Ctrl+V and click Select Folder. "
                      "If Chrome shows its profile picker, choose the same profile there.")
         else:
             self.log("Chrome was not found. Open Chrome yourself and follow the same steps.")
+
+    def on_copy_url(self) -> None:
+        self.clipboard_clear()
+        self.clipboard_append(self.url_var.get())
+        self.log("Copied chrome://extensions. Use 'Copy folder again' before the Load unpacked step.")
+
+    def on_copy_folder(self) -> None:
+        self.clipboard_clear()
+        self.clipboard_append(self.folder_var.get().replace("Extension files: ", ""))
+        self.log("Copied the extension folder. Paste it with Ctrl+V in the Load unpacked dialog.")
 
     def on_open(self) -> None:
         self.run_bg(self.wf.open_signin_window, lambda r: self.show(self.s2_state, r))
