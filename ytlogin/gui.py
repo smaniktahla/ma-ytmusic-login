@@ -1,0 +1,159 @@
+"""The window: three numbered steps, each with a tick when done. All logic is in workflow.py."""
+
+from __future__ import annotations
+
+import queue
+import threading
+import tkinter as tk
+from tkinter import ttk
+
+from .workflow import Workflow
+
+DEFAULT_SERVER = "10.10.10.105"
+OK, WAIT, TODO = "✔", "…", "•"
+
+
+class App(tk.Tk):
+    def __init__(self, workflow: Workflow | None = None) -> None:
+        super().__init__()
+        self.wf = workflow or Workflow()
+        self.title("YouTube Music login for Music Assistant")
+        self.geometry("560x560")
+        self.minsize(520, 520)
+        pad = {"padx": 12, "pady": 4}
+
+        # ---- step 1 ----
+        self.s1 = self._section("1. Music Assistant")
+        self.server_var = tk.StringVar(value=self.wf.server or DEFAULT_SERVER)
+        self.user_var = tk.StringVar(value=self.wf.store.get("username", ""))
+        self.pass_var = tk.StringVar()
+        self.s1_form = ttk.Frame(self.s1)
+        self.s1_form.pack(fill="x", **pad)
+        for r, (label, var, secret) in enumerate([
+            ("Address", self.server_var, False), ("Username", self.user_var, False), ("Password", self.pass_var, True)]):
+            ttk.Label(self.s1_form, text=label, width=10).grid(row=r, column=0, sticky="w")
+            ttk.Entry(self.s1_form, textvariable=var, show="*" if secret else "", width=34).grid(row=r, column=1, sticky="we")
+        self.connect_btn = ttk.Button(self.s1_form, text="Connect", command=self.on_connect)
+        self.connect_btn.grid(row=3, column=1, sticky="w", pady=4)
+        self.s1_done = ttk.Frame(self.s1)
+        self.s1_done_label = ttk.Label(self.s1_done, text="")
+        self.s1_done_label.pack(side="left")
+        ttk.Button(self.s1_done, text="Change", command=self.on_change_server).pack(side="left", padx=8)
+
+        # ---- step 2 ----
+        self.s2 = self._section("2. Sign in to YouTube Music")
+        ttk.Label(self.s2, text="Opens a separate browser window. Sign in there as you normally would (2FA works).",
+                  wraplength=500).pack(anchor="w", **pad)
+        self.signin_btn = ttk.Button(self.s2, text="Open sign-in window", command=self.on_open)
+        self.signin_btn.pack(anchor="w", **pad)
+        self.s2_state = ttk.Label(self.s2, text="")
+        self.s2_state.pack(anchor="w", **pad)
+
+        # ---- step 3 ----
+        self.s3 = self._section("3. Send to Music Assistant")
+        self.label_var = tk.StringVar(value=self.wf.store.get("account_label", ""))
+        self.label_row = ttk.Frame(self.s3)
+        ttk.Label(self.label_row, text="Account name (first time only)").pack(side="left")
+        ttk.Entry(self.label_row, textvariable=self.label_var, width=28).pack(side="left", padx=6)
+        self.label_row.pack(anchor="w", **pad)
+        row = ttk.Frame(self.s3)
+        row.pack(anchor="w", **pad)
+        self.send_btn = ttk.Button(row, text="Send to Music Assistant", command=self.on_send)
+        self.send_btn.pack(side="left")
+        ttk.Button(row, text="Check status", command=self.on_status).pack(side="left", padx=8)
+        self.s3_state = ttk.Label(self.s3, text="", wraplength=500)
+        self.s3_state.pack(anchor="w", **pad)
+
+        self._results: queue.Queue = queue.Queue()
+        self.after(100, self._drain)
+        self.refresh_step1()
+        self.after(1500, self.poll_signin)
+
+    # ---- helpers -------------------------------------------------------------------------
+    def _section(self, title: str) -> ttk.LabelFrame:
+        frame = ttk.LabelFrame(self, text=title)
+        frame.pack(fill="x", padx=12, pady=8)
+        return frame
+
+    def run_bg(self, work, done) -> None:
+        """Run work() off the UI thread, then done(result) on it."""
+        def target():
+            try:
+                result = work()
+            except Exception as err:  # never let the window die silently
+                result = err
+            self._results.put((done, result))  # Tk is only touched from the main thread
+        threading.Thread(target=target, daemon=True).start()
+
+    def _drain(self) -> None:
+        try:
+            while True:
+                done, result = self._results.get_nowait()
+                done(result)
+        except queue.Empty:
+            pass
+        self.after(100, self._drain)
+
+    def show(self, label: ttk.Label, result) -> None:
+        if isinstance(result, Exception):
+            label.config(text=f"Error: {result}")
+            return
+        label.config(text=f"{OK if result.ok else '!'} {result.message}")
+
+    # ---- step 1 --------------------------------------------------------------------------
+    def refresh_step1(self) -> None:
+        if self.wf.is_connected():
+            self.s1_form.pack_forget()
+            self.s1_done_label.config(text=f"{OK} Connected to {self.wf.server}")
+            self.s1_done.pack(anchor="w", padx=12, pady=6)
+        else:
+            self.s1_done.pack_forget()
+            self.s1_form.pack(fill="x", padx=12, pady=4)
+
+    def on_connect(self) -> None:
+        self.connect_btn.config(state="disabled")
+        url, user, pw = self.server_var.get(), self.user_var.get().strip(), self.pass_var.get()
+        self.run_bg(lambda: self.wf.connect(url, user, pw), self.after_connect)
+
+    def after_connect(self, result) -> None:
+        self.connect_btn.config(state="normal")
+        self.pass_var.set("")  # never keep the password around
+        if not isinstance(result, Exception) and result.ok:
+            self.wf.store.set("username", self.user_var.get().strip())
+            self.refresh_step1()
+        else:
+            self.s3_state.config(text=f"Error: {result if isinstance(result, Exception) else result.message}")
+
+    def on_change_server(self) -> None:
+        self.wf.disconnect()
+        self.refresh_step1()
+
+    # ---- step 2 --------------------------------------------------------------------------
+    def on_open(self) -> None:
+        self.run_bg(self.wf.open_signin_window, lambda r: self.show(self.s2_state, r))
+
+    def poll_signin(self) -> None:
+        def done(signed_in):
+            if signed_in is True:
+                self.s2_state.config(text=f"{OK} Signed in to YouTube Music")
+            self.after(3000, self.poll_signin)
+        self.run_bg(self.wf.signin_state, done)
+
+    # ---- step 3 --------------------------------------------------------------------------
+    def on_send(self) -> None:
+        self.send_btn.config(state="disabled")
+        self.s3_state.config(text=f"{WAIT} Sending...")
+        label = self.label_var.get().strip() or None
+        self.run_bg(lambda: self.wf.send(label), self.after_send)
+
+    def after_send(self, result) -> None:
+        self.send_btn.config(state="normal")
+        self.show(self.s3_state, result)
+
+    def on_status(self) -> None:
+        self.s3_state.config(text=f"{WAIT} Checking...")
+        self.run_bg(self.wf.check_status, lambda r: self.show(self.s3_state, r))
+
+
+def main() -> None:
+    App().mainloop()

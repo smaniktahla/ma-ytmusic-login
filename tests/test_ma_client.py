@@ -47,9 +47,9 @@ def _server(submit_reply, port):
 
 def test_push_runs_reconfigure_flow_and_submits_new_cookie():
     seen = _server({"flow_id": "f1", "type": "finish"}, 18801)
-    client = MAClient("http://127.0.0.1:18801", "tok")
-    out = client.push_ytmusic_cookie("me@example.com", "__Secure-3PAPISID=abc")
-    assert out["type"] == "finish"
+    client = MAClient("http://127.0.0.1:18801")
+    client.authenticate("tok")
+    client.push_ytmusic_cookie("__Secure-3PAPISID=abc", "me@example.com")
     assert seen[0] == ("auth", {"token": "tok"})
     submit = [a for c, a in seen if c == "config/flows/submit"][0]
     assert submit["values"] == {"username": "me@example.com", "cookie": "__Secure-3PAPISID=abc",
@@ -59,6 +59,7 @@ def test_push_runs_reconfigure_flow_and_submits_new_cookie():
 
 def test_rejected_cookie_raises():
     _server({"flow_id": "f1", "type": "form", "errors": {"base": "cookies_expired"}}, 18802)
-    client = MAClient("http://127.0.0.1:18802", "tok")
+    client = MAClient("http://127.0.0.1:18802")
+    client.authenticate("tok")
     with pytest.raises(MAError, match="rejected"):
-        client.push_ytmusic_cookie("u", "c")
+        client.push_ytmusic_cookie("c", "u")
