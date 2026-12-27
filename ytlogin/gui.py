@@ -12,10 +12,9 @@ import time
 import tkinter as tk
 from tkinter import ttk
 
-from . import browser
+from . import browser, discovery
 from .workflow import Workflow
 
-DEFAULT_SERVER = "10.10.10.105"
 OK, WAIT = "✔", "…"
 
 
@@ -37,7 +36,7 @@ class App(tk.Tk):
 
         # ---- step 1 ----
         self.s1 = self._section("Step 1 of 3:  Connect to Music Assistant")
-        self.server_var = tk.StringVar(value=self.wf.server or DEFAULT_SERVER)
+        self.server_var = tk.StringVar(value=self.wf.server)
         self.user_var = tk.StringVar(value=self.wf.store.get("username", ""))
         self.pass_var = tk.StringVar()
         self.s1_form = ttk.Frame(self.s1)
@@ -45,8 +44,14 @@ class App(tk.Tk):
         for r, (label, var, secret) in enumerate([
             ("Address", self.server_var, False), ("Username", self.user_var, False), ("Password", self.pass_var, True)]):
             ttk.Label(self.s1_form, text=label, width=10).grid(row=r, column=0, sticky="w")
-            ttk.Entry(self.s1_form, textvariable=var, show="*" if secret else "", width=34).grid(row=r, column=1, sticky="we")
-        ttk.Label(self.s1_form, text="Just the IP is fine, e.g. 10.10.10.105 (port 8095 is added for you)",
+            if label == "Address":
+                self.addr_box = ttk.Combobox(self.s1_form, textvariable=var, values=[], width=32)
+                self.addr_box.grid(row=r, column=1, sticky="we")
+                self.find_btn = ttk.Button(self.s1_form, text="Find on my network", command=self.on_find)
+                self.find_btn.grid(row=r, column=2, padx=6)
+            else:
+                ttk.Entry(self.s1_form, textvariable=var, show="*" if secret else "", width=34).grid(row=r, column=1, sticky="we")
+        ttk.Label(self.s1_form, text="Just the IP is fine, e.g. 192.168.0.X (port 8095 is added for you)",
                   foreground="#555555").grid(row=3, column=1, sticky="w")
         self.connect_btn = ttk.Button(self.s1_form, text="Connect", command=self.on_connect)
         self.connect_btn.grid(row=4, column=1, sticky="w", pady=4)
@@ -128,6 +133,8 @@ class App(tk.Tk):
         except OSError as err:
             self.folder_var.set(f"Extension files: could not be prepared ({err})")
         self.log("Ready. Steps 1 and 2 only need doing once.")
+        if not self.wf.server:
+            self.after(300, self.on_find)  # first run: look for Music Assistant by itself
         self.log(self.folder_var.get())
         self._step2_done = False
         self.after(100, self._drain)
@@ -205,7 +212,7 @@ class App(tk.Tk):
 
     def on_connect(self) -> None:
         self.connect_btn.config(state="disabled")
-        self.s1_state.config(text="")
+        self.s1_state.config(text="", foreground="#b00020")
         self.log("Signing in to Music Assistant...")
         url, user, pw = self.server_var.get(), self.user_var.get().strip(), self.pass_var.get()
         self.run_bg(lambda: self.wf.connect(url, user, pw), self.after_connect)
@@ -221,6 +228,27 @@ class App(tk.Tk):
             msg = str(result) if isinstance(result, Exception) else result.message
             self.s1_state.config(text=msg)
             self.log(f"Could not connect: {msg}")
+
+    def on_find(self) -> None:
+        self.find_btn.config(state="disabled")
+        self.s1_state.config(text="Looking for Music Assistant on your network...", foreground="#555555")
+        self.log("Looking for Music Assistant on your network...")
+        self.run_bg(discovery.discover, self.after_find)
+
+    def after_find(self, result) -> None:
+        self.find_btn.config(state="normal")
+        if isinstance(result, Exception) or not result:
+            self.s1_state.config(text="Did not find one automatically. Type its address above.", foreground="#b00020")
+            self.log("No Music Assistant found automatically." if not isinstance(result, Exception)
+                     else f"Discovery failed: {result}")
+            return
+        self.addr_box.config(values=[s.url for s in result])
+        if not self.server_var.get().strip():
+            self.server_var.set(result[0].url)
+        names = "; ".join(f"{s.name} at {s.url}" for s in result)
+        self.s1_state.config(text=f"Found: {names}" if len(result) > 1 else f"Found {result[0].label}",
+                             foreground="#1b5e20")
+        self.log(f"Found Music Assistant: {names}")
 
     def on_change_server(self) -> None:
         self.wf.disconnect()

@@ -30,7 +30,7 @@ def test_full_flow_through_the_window(tmp_path, monkeypatch):
     monkeypatch.setattr(cdp, "get_all_cookies", lambda *a, **k: COOKIES)
     app = App(Workflow(SettingsStore(tmp_path, use_keyring=False), verify_seconds=3, receiver_port=19831))
     try:
-        app.server_var.set("127.0.0.1:18831"); app.user_var.set("salil"); app.pass_var.set("pw")
+        app.server_var.set("127.0.0.1:18831"); app.user_var.set("user"); app.pass_var.set("pw")
         app.connect_btn.invoke(); _pump(app, 2.0)
         assert app.wf.is_connected() and app.pass_var.get() == ""
         assert "Connected" in app.s1_done_label.cget("text")
@@ -81,6 +81,25 @@ def test_steps_are_numbered_and_gated_and_setup_copies_the_folder(tmp_path, monk
         assert app.clipboard_get() == "chrome://extensions"
         app.on_copy_folder(); app.update()
         assert app.clipboard_get().endswith("extension")
+    finally:
+        app.on_close()
+        del app
+        gc.collect()
+
+
+@pytest.mark.skipif(not os.environ.get("DISPLAY"), reason="no display (run with xvfb-run)")
+def test_first_run_discovers_and_fills_the_address(tmp_path, monkeypatch):
+    from ytlogin import discovery
+    from ytlogin.gui import App
+
+    srv = discovery.Server("Home MA", "http://192.168.0.20:8095", "2.11.3", "id1", "scan")
+    monkeypatch.setattr(discovery, "discover", lambda *a, **k: [srv])
+    app = App(Workflow(SettingsStore(tmp_path, use_keyring=False), receiver_port=19834))
+    try:
+        assert app.server_var.get() == ""            # nothing personal pre-filled
+        _pump(app, 2.0)
+        assert app.server_var.get() == "http://192.168.0.20:8095"
+        assert "Found" in app.s1_state.cget("text") and "Home MA" in app.log_text.get("1.0", "end")
     finally:
         app.on_close()
         del app

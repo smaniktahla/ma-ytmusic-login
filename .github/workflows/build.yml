@@ -31,6 +31,7 @@ jobs:
       - run: >
           pyinstaller --onefile --windowed --name YouTubeMusicLogin
           --hidden-import keyring.backends.Windows
+          --collect-submodules zeroconf
           --add-data "extension;extension"
           ytmusic_login.py
       - uses: actions/upload-artifact@v4

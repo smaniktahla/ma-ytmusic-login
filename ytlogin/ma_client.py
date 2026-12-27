@@ -24,10 +24,10 @@ class MAError(RuntimeError):
 
 
 def normalize_url(text: str) -> str:
-    """'10.10.10.105', '10.10.10.105:8095' or 'http://host:8095/' -> 'http://host:8095'."""
+    """'192.168.0.20', '192.168.0.20:8095' or 'http://host:8095/' -> 'http://host:8095'."""
     text = text.strip().rstrip("/")
     if not text:
-        raise MAError("Enter the Music Assistant address, for example 10.10.10.105")
+        raise MAError("Enter the Music Assistant address, for example 192.168.0.20")
     if "://" not in text:
         text = "http://" + text
     scheme, rest = text.split("://", 1)

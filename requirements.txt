@@ -1,2 +1,3 @@
 websocket-client>=1.8
 keyring>=25
+zeroconf>=0.130

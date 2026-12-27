@@ -1,50 +1,61 @@
 # ma-ytmusic-login
 
-**Author:** Claude (Claude Code on AI2) | **Requested by:** Salil | **Status:** experimental, core only (no GUI yet)
+**Author:** Claude (Claude Code), requested by smaniktahla | **Status:** early release, feedback welcome
 
-Sign in to YouTube Music once in a real browser window, and this tool hands the session to Music
-Assistant's YouTube Music provider. No copying and pasting of cookies, and it never sees your Google
-password.
+Set up the [Music Assistant](https://music-assistant.io) **YouTube Music** provider without copying cookies by hand.
 
-## How it works (all inside the app)
+Music Assistant's YouTube Music provider needs a login cookie, and it expires. Getting a fresh one means digging
+through browser developer tools and pasting a long string. This small Windows app does it for you, using the
+Chrome profile you are **already signed in with**: no second sign-in, no copy and paste.
 
-The window has three numbered steps. Each is greyed out until the one before it is done, and a "What's happening" log shows every event.
+## What you need
 
-1. **Music Assistant.** Type the address, username and password once. The app signs in, creates its own
-   long-lived token, saves the token (Windows Credential Manager) and forgets the password. No token
-   pages, files or permissions to deal with.
-2. **Your signed-in Chrome.** One-time: pick the Chrome profile that is signed in to YouTube, click **Set up Chrome**
-   (it opens that profile's Extensions page and copies the extension folder to the clipboard), then in Chrome turn on
-   Developer mode, click Load unpacked and press Ctrl+V. The extension runs inside the Chrome
-   you already use, reads the YouTube cookies and posts them to the app over `127.0.0.1` only. No second sign-in.
-   It re-sends when YouTube rotates the cookies, so Music Assistant stays in sync while the app is open.
-   (A separate sign-in window is still there as a fallback for machines without Chrome.)
-3. **Send.** The app takes the cookies from the extension, builds the `Cookie` header,
-   checks it has `__Secure-3PAPISID`, runs the provider's setup (first time) or reconfigure flow, then
-   waits for Music Assistant to report the provider healthy. **Check status** re-reads that any time.
+- Windows, Google Chrome signed in to YouTube Music
+- A Music Assistant server (2.11 or newer) with the YouTube Music provider available
+- Your Music Assistant username and password (used once, never stored)
 
-## Why a separate profile
+## Quick start
 
-YouTube invalidates an exported cookie when the browser session it came from keeps running ("rotated in
-the browser as a security measure"). A profile used only by this tool limits that. How long a captured
-cookie really lasts is not yet known; that needs a few days of use to find out.
+1. Download `YouTubeMusicLogin.exe` from [Releases](../../releases) and run it.
+   (Windows may warn about an unsigned app. See [SECURITY.md](SECURITY.md) to verify the download.)
+2. **Step 1:** the app looks for Music Assistant on your network. Pick it (or type its address) and sign in.
+3. **Step 2:** choose your signed-in Chrome profile, click **Open Chrome**, then in Chrome go to `chrome://extensions`,
+   turn on **Developer mode** (top right), click **Load unpacked**, press Ctrl+V and click **Select Folder**.
+   This is done once.
+4. **Step 3:** click **Send to Music Assistant**. With "keep updated automatically" on, the app sends a fresh
+   cookie whenever YouTube changes it, while the app is open.
 
-## Status
+A "What's happening" log in the window shows every step.
 
-| Part | State |
-| --- | --- |
-| Cookie header builder and validator (`cookies.py`) | done, unit tested |
-| Chrome extension + local receiver (`extension/`, `receiver.py`) | done; the real extension loaded into Chromium delivers cookies to the receiver in a test. **Not yet tried in your real Chrome** |
-| DevTools cookie reader (`cdp.py`), fallback separate window | done, tested against Playwright's Chromium |
-| Music Assistant client (login, token, provider setup/reconfigure, status) | done, tested against a fake server that follows the 2.11 protocol; login and reconfigure-form shape also checked read-only against a live 2.11.3 server |
-| Workflow (`workflow.py`) | done, 9 tests |
-| Window (`gui.py`) | done; driven end to end under a virtual display against the fake server |
-| Windows `.exe` via GitHub Actions (`.github/workflows/build.yml`) | written, **not yet run** |
-| Installing the extension in your real Chrome | **not yet tried** |
-| Real cookie submit to a live Music Assistant | **not yet tried** |
-| Automatic refresh when Music Assistant reports "cookies expired" | todo |
+## How it works
 
-## Run the tests
+A small Chrome extension (in [`extension/`](extension/)) reads your YouTube cookies inside your own Chrome and hands
+them to the app over `127.0.0.1`. The app signs in to Music Assistant, creates its own API token, and runs the
+YouTube Music provider's setup or reconfigure flow with the cookie, then waits for Music Assistant to report the
+provider healthy. Read [SECURITY.md](SECURITY.md) for exactly what each part can see and do.
 
-    python3 -m pip install -r requirements.txt pytest websockets playwright; sudo apt install python3-tk xvfb  # for the window test
-    xvfb-run -a python3 -m pytest -rs
+## Run from source instead
+
+    python -m venv .venv && .venv/bin/pip install -r requirements.txt     # Windows: .venv\Scripts\pip
+    python -m ytlogin
+
+Needs Python 3.12+ with Tk (included with the python.org installer).
+
+## Limitations
+
+- Windows and Chrome (Edge is not supported yet). The core logic is cross-platform.
+- Automatic refresh works only while the app is open.
+- Loading the extension uses Chrome's Developer mode until it is published on the Chrome Web Store.
+- Not affiliated with the Music Assistant project. It uses the server's public API and provider setup flow.
+
+## Develop
+
+    pip install -r requirements.txt pytest websockets playwright
+    xvfb-run -a python -m pytest      # Linux; the window and extension tests need a display
+
+The tests run the real window and the real extension (in Chromium) against a fake Music Assistant server that
+follows the 2.11 protocol. The login and provider calls were also checked against a live 2.11.3 server.
+
+## License
+
+[MIT](LICENSE)

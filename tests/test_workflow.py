@@ -33,7 +33,7 @@ class FakeMA:
                 self.seen.append((cmd, a))
                 err = None
                 if cmd == "auth/login":
-                    res = ({"success": True, "access_token": "session", "user": {"username": "salil"}} if a.get("password") == "pw"
+                    res = ({"success": True, "access_token": "session", "user": {"username": "user"}} if a.get("password") == "pw"
                            else {"success": False, "error": "Login failed.", "translation_key": "login_failed"})
                 elif cmd == "auth":
                     ok = a.get("token") in ("session", self.long_token)
@@ -95,7 +95,7 @@ def test_normalize_url():
 def test_connect_saves_token_not_password(store):
     FakeMA(18811)
     w = wf(store, 18811)
-    r = w.connect("127.0.0.1:18811", "salil", "pw")
+    r = w.connect("127.0.0.1:18811", "user", "pw")
     assert r.ok, r.message
     assert store.get_token("http://127.0.0.1:18811") == "long-lived-token"
     assert "pw" not in (store._file.read_text())
@@ -104,13 +104,13 @@ def test_connect_saves_token_not_password(store):
 
 def test_connect_wrong_password(store):
     FakeMA(18812)
-    r = wf(store, 18812).connect("127.0.0.1:18812", "salil", "nope")
+    r = wf(store, 18812).connect("127.0.0.1:18812", "user", "nope")
     assert not r.ok and "password" in r.message.lower()
 
 
 def test_send_pushes_cookie_and_confirms(store, monkeypatch):
     ma = FakeMA(18813)
-    w = wf(store, 18813); assert w.connect("127.0.0.1:18813", "salil", "pw").ok
+    w = wf(store, 18813); assert w.connect("127.0.0.1:18813", "user", "pw").ok
     monkeypatch.setattr(cdp, "get_all_cookies", lambda *a, **k: COOKIES)
     r = w.send()
     assert r.ok, r.message
@@ -121,7 +121,7 @@ def test_send_pushes_cookie_and_confirms(store, monkeypatch):
 
 def test_first_time_setup_needs_account_label(store, monkeypatch):
     ma = FakeMA(18814, configured=False)
-    w = wf(store, 18814); assert w.connect("127.0.0.1:18814", "salil", "pw").ok
+    w = wf(store, 18814); assert w.connect("127.0.0.1:18814", "user", "pw").ok
     monkeypatch.setattr(cdp, "get_all_cookies", lambda *a, **k: COOKIES)
     assert "account name" in w.send().message
     r = w.send("me@example.com")
@@ -131,14 +131,14 @@ def test_first_time_setup_needs_account_label(store, monkeypatch):
 
 def test_send_when_not_signed_in(store, monkeypatch):
     FakeMA(18815)
-    w = wf(store, 18815); assert w.connect("127.0.0.1:18815", "salil", "pw").ok
+    w = wf(store, 18815); assert w.connect("127.0.0.1:18815", "user", "pw").ok
     monkeypatch.setattr(cdp, "get_all_cookies", lambda *a, **k: [{"name": "SID", "value": "1", "domain": ".youtube.com"}])
     r = w.send(); assert not r.ok and "Sign in" in r.message
 
 
 def test_send_when_window_closed(store, monkeypatch):
     FakeMA(18816)
-    w = wf(store, 18816); assert w.connect("127.0.0.1:18816", "salil", "pw").ok
+    w = wf(store, 18816); assert w.connect("127.0.0.1:18816", "user", "pw").ok
     def boom(*a, **k): raise cdp.BrowserNotFound("x")
     monkeypatch.setattr(cdp, "get_all_cookies", boom)
     r = w.send(); assert not r.ok and "extension" in r.message
@@ -146,14 +146,14 @@ def test_send_when_window_closed(store, monkeypatch):
 
 def test_rejected_cookie_is_reported(store, monkeypatch):
     ma = FakeMA(18817); ma.reject = True
-    w = wf(store, 18817); assert w.connect("127.0.0.1:18817", "salil", "pw").ok
+    w = wf(store, 18817); assert w.connect("127.0.0.1:18817", "user", "pw").ok
     monkeypatch.setattr(cdp, "get_all_cookies", lambda *a, **k: COOKIES)
     r = w.send(); assert not r.ok and "rejected" in r.message
 
 
 def test_revoked_token_asks_to_reconnect_and_forgets_it(store):
     FakeMA(18818)
-    w = wf(store, 18818); assert w.connect("127.0.0.1:18818", "salil", "pw").ok
+    w = wf(store, 18818); assert w.connect("127.0.0.1:18818", "user", "pw").ok
     store.set_token("http://127.0.0.1:18818", "revoked")
     r = w.check_status(); assert not r.ok and "Connect again" in r.message
     assert not w.is_connected()
@@ -161,7 +161,7 @@ def test_revoked_token_asks_to_reconnect_and_forgets_it(store):
 
 def test_check_status(store):
     ma = FakeMA(18819)
-    w = wf(store, 18819); assert w.connect("127.0.0.1:18819", "salil", "pw").ok
+    w = wf(store, 18819); assert w.connect("127.0.0.1:18819", "user", "pw").ok
     assert not w.check_status().ok
     ma.healthy = True
     assert w.check_status().ok
@@ -171,15 +171,15 @@ def test_login_reply_uses_access_token_key():
     """Regression: the websocket login reply names the token access_token, not token."""
     FakeMA(18821)
     client = MAClient("127.0.0.1:18821")
-    assert client.login("salil", "pw") == "session"
+    assert client.login("user", "pw") == "session"
     with pytest.raises(MAError, match="Wrong"):
-        client.login("salil", "bad")
+        client.login("user", "bad")
 
 
 def test_send_uses_cookies_from_the_extension_when_present(store, monkeypatch):
     """The normal path now: Chrome's session arrives through the receiver, no browser window involved."""
     ma = FakeMA(18822)
-    w = wf(store, 18822); assert w.connect("127.0.0.1:18822", "salil", "pw").ok
+    w = wf(store, 18822); assert w.connect("127.0.0.1:18822", "user", "pw").ok
     def must_not_run(*a, **k): raise AssertionError("fallback window must not be used")
     monkeypatch.setattr(cdp, "get_all_cookies", must_not_run)
     w.receiver.header, w.receiver.received_at = "__Secure-3PAPISID=fromchrome; SID=9", time.time()
@@ -191,7 +191,7 @@ def test_send_uses_cookies_from_the_extension_when_present(store, monkeypatch):
 
 def test_auto_send_when_extension_reports_a_changed_session(store):
     ma = FakeMA(18823)
-    w = wf(store, 18823); assert w.connect("127.0.0.1:18823", "salil", "pw").ok
+    w = wf(store, 18823); assert w.connect("127.0.0.1:18823", "user", "pw").ok
     w.receiver.header, w.receiver.received_at = "__Secure-3PAPISID=rotated; SID=9", time.time()
     w._on_cookie("__Secure-3PAPISID=rotated; SID=9", True)
     for _ in range(50):
