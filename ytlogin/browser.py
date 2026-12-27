@@ -57,3 +57,20 @@ def launch(port: int = DEBUG_PORT) -> str:
         raise RuntimeError("Could not find Microsoft Edge or Google Chrome on this computer.")
     subprocess.Popen([exe, *cdp.browser_command(profile_dir(), port)])  # noqa: S603
     return "Sign-in window opened. Sign in to YouTube Music there."
+
+
+def find_chrome() -> str | None:
+    """Google Chrome only (the extension is installed into the browser you already use)."""
+    for env in ("ProgramFiles", "ProgramFiles(x86)", "LOCALAPPDATA"):
+        root = os.environ.get(env)
+        if root and os.path.exists(path := str(Path(root) / "Google/Chrome/Application/chrome.exe")):
+            return path
+    return shutil.which("google-chrome") or shutil.which("chrome")
+
+
+def open_extensions_page() -> bool:
+    exe = find_chrome()
+    if exe is None:
+        return False
+    subprocess.Popen([exe, "chrome://extensions"])  # noqa: S603
+    return True

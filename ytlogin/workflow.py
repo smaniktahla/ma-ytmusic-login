@@ -7,13 +7,18 @@ Step 3  send()              read the cookies, give them to Music Assistant, conf
 
 from __future__ import annotations
 
+import shutil
+import sys
+import threading
 import time
 from dataclasses import dataclass
+from pathlib import Path
 
 from . import browser, cdp
 from .cookies import CookieError, build_cookie_header, has_session
 from .credentials import SettingsStore
 from .ma_client import MAClient, MAError, normalize_url
+from .receiver import Receiver
 
 
 class NeedsLogin(MAError):
@@ -28,11 +33,16 @@ class Result:
 
 class Workflow:
     def __init__(self, store: SettingsStore | None = None, port: int = browser.DEBUG_PORT,
-                 client_factory=MAClient, verify_seconds: float = 30.0) -> None:
+                 client_factory=MAClient, verify_seconds: float = 30.0, receiver_port: int | None = None) -> None:
         self.store = store or SettingsStore()
         self.port = port
         self._client_factory = client_factory
         self.verify_seconds = verify_seconds
+        self.auto_send = True
+        self.last_auto: Result | None = None
+        self._sent_header: str | None = None
+        kwargs = {} if receiver_port is None else {"port": receiver_port}
+        self.receiver = Receiver(on_cookie=self._on_cookie, **kwargs)
 
     # ---- step 1: Music Assistant ------------------------------------------------------
     @property
@@ -76,7 +86,29 @@ class Workflow:
             raise NeedsLogin("Music Assistant no longer accepts the saved token. Connect again.") from err
         return client
 
-    # ---- step 2: YouTube sign-in window ------------------------------------------------
+    # ---- step 2: your signed-in Chrome, through the extension ---------------------------
+    def start_receiver(self) -> None:
+        self.receiver.start()
+
+    def extension_folder(self) -> Path:
+        """Copy the bundled extension somewhere permanent and return the folder to load in Chrome."""
+        bundled = Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parent.parent)) / "extension"
+        target = Path(self.store._dir) / "extension"
+        if target.exists():
+            shutil.rmtree(target)
+        shutil.copytree(bundled, target)
+        return target
+
+    def _on_cookie(self, header: str, changed: bool) -> None:
+        """The extension reports a (changed) session; keep Music Assistant up to date when asked to."""
+        if not (changed and self.auto_send and self.is_connected() and header != self._sent_header):
+            return
+        threading.Thread(target=self._auto_send, daemon=True).start()
+
+    def _auto_send(self) -> None:
+        self.last_auto = self.send()
+
+    # ---- fallback: a separate sign-in window (no extension) ---------------------------
     def open_signin_window(self) -> Result:
         try:
             return Result(True, browser.launch(self.port))
@@ -84,7 +116,9 @@ class Workflow:
             return Result(False, str(err))
 
     def signin_state(self) -> bool:
-        """True once the helper window holds a signed-in YouTube session."""
+        """True once Chrome (through the extension) or the helper window holds a YouTube session."""
+        if self.receiver.has_session():
+            return True
         try:
             return has_session(cdp.get_all_cookies(self.port, timeout=5))
         except (cdp.BrowserNotFound, OSError, RuntimeError):
@@ -92,18 +126,23 @@ class Workflow:
 
     # ---- step 3: send ------------------------------------------------------------------
     def send(self, account_label: str | None = None) -> Result:
-        try:
-            header = build_cookie_header(cdp.get_all_cookies(self.port))
-        except cdp.BrowserNotFound:
-            return Result(False, "The sign-in window is not open. Use step 2 first.")
-        except CookieError as err:
-            return Result(False, str(err))
+        if self.receiver.has_session():
+            header = self.receiver.header
+        else:
+            try:
+                header = build_cookie_header(cdp.get_all_cookies(self.port))
+            except cdp.BrowserNotFound:
+                return Result(False, "Chrome has not sent your YouTube session yet. Add the extension (step 2) and open "
+                                     "music.youtube.com in Chrome.")
+            except CookieError as err:
+                return Result(False, str(err))
         try:
             client = self._client()
         except MAError as err:
             return Result(False, str(err))
         try:
             client.push_ytmusic_cookie(header, account_label or self.store.get("account_label") or None)
+            self._sent_header = header
             if account_label:
                 self.store.set("account_label", account_label)
             return self._confirm(client)

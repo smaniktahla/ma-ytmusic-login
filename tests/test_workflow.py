@@ -82,7 +82,7 @@ def store(tmp_path):
 
 
 def wf(store, port):
-    return workflow.Workflow(store, client_factory=MAClient, verify_seconds=3)
+    return workflow.Workflow(store, client_factory=MAClient, verify_seconds=3, receiver_port=port + 1000)
 
 
 def test_normalize_url():
@@ -141,7 +141,7 @@ def test_send_when_window_closed(store, monkeypatch):
     w = wf(store, 18816); assert w.connect("127.0.0.1:18816", "salil", "pw").ok
     def boom(*a, **k): raise cdp.BrowserNotFound("x")
     monkeypatch.setattr(cdp, "get_all_cookies", boom)
-    r = w.send(); assert not r.ok and "not open" in r.message
+    r = w.send(); assert not r.ok and "extension" in r.message
 
 
 def test_rejected_cookie_is_reported(store, monkeypatch):
@@ -174,3 +174,36 @@ def test_login_reply_uses_access_token_key():
     assert client.login("salil", "pw") == "session"
     with pytest.raises(MAError, match="Wrong"):
         client.login("salil", "bad")
+
+
+def test_send_uses_cookies_from_the_extension_when_present(store, monkeypatch):
+    """The normal path now: Chrome's session arrives through the receiver, no browser window involved."""
+    ma = FakeMA(18822)
+    w = wf(store, 18822); assert w.connect("127.0.0.1:18822", "salil", "pw").ok
+    def must_not_run(*a, **k): raise AssertionError("fallback window must not be used")
+    monkeypatch.setattr(cdp, "get_all_cookies", must_not_run)
+    w.receiver.header, w.receiver.received_at = "__Secure-3PAPISID=fromchrome; SID=9", time.time()
+    assert w.signin_state()
+    assert w.send().ok
+    submit = [a for c, a in ma.seen if c == "config/flows/submit"][0]
+    assert submit["values"]["cookie"] == "__Secure-3PAPISID=fromchrome; SID=9"
+
+
+def test_auto_send_when_extension_reports_a_changed_session(store):
+    ma = FakeMA(18823)
+    w = wf(store, 18823); assert w.connect("127.0.0.1:18823", "salil", "pw").ok
+    w.receiver.header, w.receiver.received_at = "__Secure-3PAPISID=rotated; SID=9", time.time()
+    w._on_cookie("__Secure-3PAPISID=rotated; SID=9", True)
+    for _ in range(50):
+        if w.last_auto: break
+        time.sleep(0.2)
+    assert w.last_auto and w.last_auto.ok
+    n = sum(1 for c, _ in ma.seen if c == "config/flows/submit")
+    w._on_cookie("__Secure-3PAPISID=rotated; SID=9", True)   # same header again: nothing to do
+    time.sleep(0.5)
+    assert sum(1 for c, _ in ma.seen if c == "config/flows/submit") == n
+
+
+def test_extension_folder_is_copied_out(store):
+    folder = wf(store, 18824).extension_folder()
+    assert (folder / "manifest.json").exists() and (folder / "background.js").exists()

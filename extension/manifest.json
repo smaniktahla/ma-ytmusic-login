@@ -1,0 +1,10 @@
+{
+  "manifest_version": 3,
+  "name": "YouTube Music login for Music Assistant",
+  "version": "0.1.0",
+  "description": "Sends your signed-in YouTube cookies to the YouTube Music login helper app on this computer (127.0.0.1 only).",
+  "permissions": ["cookies", "alarms"],
+  "host_permissions": ["https://*.youtube.com/*", "http://127.0.0.1:47890/*"],
+  "background": { "service_worker": "background.js" },
+  "action": { "default_title": "Send YouTube session to Music Assistant helper", "default_popup": "popup.html" }
+}

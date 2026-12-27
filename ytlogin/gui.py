@@ -18,8 +18,8 @@ class App(tk.Tk):
         super().__init__()
         self.wf = workflow or Workflow()
         self.title("YouTube Music login for Music Assistant")
-        self.geometry("560x560")
-        self.minsize(520, 520)
+        self.geometry("580x700")
+        self.minsize(540, 660)
         pad = {"padx": 12, "pady": 4}
 
         # ---- step 1 ----
@@ -45,13 +45,23 @@ class App(tk.Tk):
         ttk.Button(self.s1_done, text="Change", command=self.on_change_server).pack(side="left", padx=8)
 
         # ---- step 2 ----
-        self.s2 = self._section("2. Sign in to YouTube Music")
-        ttk.Label(self.s2, text="Opens a separate browser window. Sign in there as you normally would (2FA works).",
-                  wraplength=500).pack(anchor="w", **pad)
-        self.signin_btn = ttk.Button(self.s2, text="Open sign-in window", command=self.on_open)
-        self.signin_btn.pack(anchor="w", **pad)
-        self.s2_state = ttk.Label(self.s2, text="")
+        self.s2 = self._section("2. Use the YouTube session you're already signed in with")
+        self.s2_help = ttk.Label(
+            self.s2, wraplength=500, justify="left",
+            text="One time only: add the small helper extension to Chrome. After that it shares the YouTube "
+                 "session Chrome already has. No second sign-in.\n"
+                 "In Chrome: turn on Developer mode (top right), click Load unpacked, and choose the folder "
+                 "that opens.")
+        self.s2_help.pack(anchor="w", **pad)
+        row2 = ttk.Frame(self.s2)
+        row2.pack(anchor="w", **pad)
+        ttk.Button(row2, text="Show extension folder", command=self.on_show_extension).pack(side="left")
+        ttk.Button(row2, text="Open Chrome extensions page", command=self.on_open_extensions).pack(side="left", padx=8)
+        self.s2_state = ttk.Label(self.s2, text=f"{WAIT} Waiting for Chrome to report a YouTube session...")
         self.s2_state.pack(anchor="w", **pad)
+        self.signin_btn = ttk.Button(self.s2, text="No extension? Use a separate sign-in window instead",
+                                     command=self.on_open)
+        self.signin_btn.pack(anchor="w", **pad)
 
         # ---- step 3 ----
         self.s3 = self._section("3. Send to Music Assistant")
@@ -65,10 +75,16 @@ class App(tk.Tk):
         self.send_btn = ttk.Button(row, text="Send to Music Assistant", command=self.on_send)
         self.send_btn.pack(side="left")
         ttk.Button(row, text="Check status", command=self.on_status).pack(side="left", padx=8)
+        self.auto_var = tk.BooleanVar(value=True)
+        ttk.Checkbutton(self.s3, text="Keep Music Assistant updated automatically while this window is open",
+                        variable=self.auto_var, command=self.on_auto_toggle).pack(anchor="w", **pad)
         self.s3_state = ttk.Label(self.s3, text="", wraplength=500)
         self.s3_state.pack(anchor="w", **pad)
 
         self._results: queue.Queue = queue.Queue()
+        self.wf.start_receiver()
+        self.protocol("WM_DELETE_WINDOW", self.on_close)
+        self._shown_auto = None
         self.after(100, self._drain)
         self.refresh_step1()
         self.after(1500, self.poll_signin)
@@ -134,13 +150,37 @@ class App(tk.Tk):
         self.refresh_step1()
 
     # ---- step 2 --------------------------------------------------------------------------
+    def on_show_extension(self) -> None:
+        import os, subprocess, sys  # noqa: E401, PLC0415
+        try:
+            folder = self.wf.extension_folder()
+        except OSError as err:
+            self.s2_state.config(text=f"Error: {err}")
+            return
+        self.clipboard_clear()
+        self.clipboard_append(str(folder))  # so you can paste it into Chrome's folder picker
+        self.s2_state.config(text=f"{OK} Folder opened (its path is also on your clipboard): {folder}")
+        if sys.platform == "win32":
+            os.startfile(folder)  # noqa: S606
+        else:
+            subprocess.Popen(["xdg-open", str(folder)])  # noqa: S603, S607
+
+    def on_open_extensions(self) -> None:
+        from . import browser  # noqa: PLC0415
+        if not browser.open_extensions_page():
+            self.s2_state.config(text="Chrome was not found. Open chrome://extensions in your browser yourself.")
+
     def on_open(self) -> None:
         self.run_bg(self.wf.open_signin_window, lambda r: self.show(self.s2_state, r))
 
     def poll_signin(self) -> None:
         def done(signed_in):
             if signed_in is True:
-                self.s2_state.config(text=f"{OK} Signed in to YouTube Music")
+                self.s2_state.config(text=f"{OK} Chrome is signed in to YouTube. Ready to send.")
+            auto = self.wf.last_auto
+            if auto is not None and auto is not self._shown_auto:
+                self._shown_auto = auto
+                self.show(self.s3_state, auto)
             self.after(3000, self.poll_signin)
         self.run_bg(self.wf.signin_state, done)
 
@@ -154,6 +194,13 @@ class App(tk.Tk):
     def after_send(self, result) -> None:
         self.send_btn.config(state="normal")
         self.show(self.s3_state, result)
+
+    def on_auto_toggle(self) -> None:
+        self.wf.auto_send = self.auto_var.get()
+
+    def on_close(self) -> None:
+        self.wf.receiver.stop()
+        self.destroy()
 
     def on_status(self) -> None:
         self.s3_state.config(text=f"{WAIT} Checking...")
