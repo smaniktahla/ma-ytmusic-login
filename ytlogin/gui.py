@@ -132,6 +132,10 @@ class App(tk.Tk):
                         variable=self.tray_var, command=self.on_tray_toggle).pack(anchor="w", padx=12, pady=2)
         self.s3_state = ttk.Label(self.s3, text="", wraplength=580)
         self.s3_state.pack(anchor="w", **pad)
+        # How recently Chrome reported in; turns red when it goes quiet or Chrome is signed out.
+        self.link_state = ttk.Label(self.s3, text="", wraplength=580)
+        self.link_state.pack(anchor="w", **pad)
+        self._link_level = "waiting"
 
         self._results: queue.Queue = queue.Queue()
         self._shown_auto = None
@@ -147,6 +151,7 @@ class App(tk.Tk):
         self.log(self.folder_var.get(), 2)
         self._step2_done = False
         self.after(100, self._drain)
+        self.after(1000, self.refresh_link)
         self.refresh_step1()
         self.after(1500, self.poll_signin)
 
@@ -300,6 +305,21 @@ class App(tk.Tk):
 
     def on_open(self) -> None:
         self.run_bg(self.wf.open_signin_window, lambda r: self.show(self.s2_state, r, 2))
+
+    def refresh_link(self) -> None:
+        """Show how recently Chrome reported in, and say so loudly when it stops (every 30 s)."""
+        status = self.wf.watchdog.status()
+        self.link_state.config(text=f"{'!' if status.needs_attention else OK} {status.message}",
+                               foreground="#b00020" if status.needs_attention else "")
+        if status.level != self._link_level:
+            if status.needs_attention:
+                self.log(status.message, 2)
+                if self._tray is not None:
+                    self._tray.notify(status.message)
+            elif self._link_level in ("quiet", "signed_out") and status.level == "ok":
+                self.log("Chrome is reporting in again.", 2)
+            self._link_level = status.level
+        self.after(30000, self.refresh_link)
 
     def poll_signin(self) -> None:
         def done(signed_in):

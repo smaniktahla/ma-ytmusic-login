@@ -16,13 +16,15 @@ MAX_BODY = 512 * 1024
 
 class Receiver:
     def __init__(self, port: int = PORT, on_cookie: Callable[[str, bool], None] | None = None,
-                 on_event: Callable[[str], None] | None = None) -> None:
+                 on_event: Callable[[str], None] | None = None,
+                 on_post: Callable[[bool], None] | None = None) -> None:
         """on_cookie(header, changed) is called for every valid post; changed is False for a repeat."""
         self.port = port
         self.header: str | None = None
         self.received_at: float | None = None
         self._on_cookie = on_cookie
         self._on_event = on_event
+        self._on_post = on_post
         self._seen_extension = False
         outer = self
 
@@ -59,6 +61,7 @@ class Receiver:
                 except CookieError as err:  # before ValueError: CookieError is a ValueError
                     outer._event("The Chrome extension is connected, but that Chrome profile is not signed in to "
                                  "YouTube. Sign in at music.youtube.com in it.")
+                    outer._post(False)
                     return self._reply(200, {"signed_in": False, "message": str(err)})
                 except (ValueError, KeyError, TypeError):
                     return self._reply(400, {"error": "bad body"})
@@ -66,12 +69,17 @@ class Receiver:
                 if changed:
                     outer._event("The Chrome extension reported a signed-in YouTube session.")
                 outer.header, outer.received_at = header, time.time()
+                outer._post(True)
                 if outer._on_cookie:
                     outer._on_cookie(header, changed)
                 self._reply(200, {"signed_in": True})
 
         self._handler = Handler
         self._server: ThreadingHTTPServer | None = None
+
+    def _post(self, signed_in: bool) -> None:
+        if self._on_post:
+            self._on_post(signed_in)
 
     def _event(self, text: str) -> None:
         if self._on_event:

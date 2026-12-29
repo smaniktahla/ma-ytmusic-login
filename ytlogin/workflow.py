@@ -20,6 +20,7 @@ from .cookies import CookieError, build_cookie_header, has_session
 from .credentials import SettingsStore
 from .ma_client import MAClient, MAError, normalize_url
 from .receiver import Receiver
+from .watchdog import Watchdog
 
 
 class NeedsLogin(MAError):
@@ -44,7 +45,9 @@ class Workflow:
         self._sent_header: str | None = None
         kwargs = {} if receiver_port is None else {"port": receiver_port}
         self.events: queue.Queue[tuple[int | None, str]] = queue.Queue()
-        self.receiver = Receiver(on_cookie=self._on_cookie, on_event=lambda text: self.note(text, 2), **kwargs)
+        self.watchdog = Watchdog()
+        self.receiver = Receiver(on_cookie=self._on_cookie, on_event=lambda text: self.note(text, 2),
+                                 on_post=self.watchdog.got_post, **kwargs)
 
     def note(self, text: str, step: int | None = None) -> None:
         """Something worth showing in the window's activity log, tagged with the step it belongs to."""

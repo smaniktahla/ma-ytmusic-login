@@ -67,3 +67,17 @@ def test_events_report_signed_out_and_signed_in():
     finally:
         r.stop()
     assert len(ev) == 2 and "not signed in" in ev[0] and "signed-in" in ev[1]
+
+
+def test_every_post_is_reported_with_whether_chrome_was_signed_in():
+    posts = []
+    r = Receiver(18852, on_post=posts.append)
+    r.start()
+    try:
+        post(18852, {"cookies": C})
+        post(18852, {"cookies": [{"name": "PREF", "value": "x", "domain": ".youtube.com"}]})
+        post(18852, {"cookies": C}, origin="https://evil.example")  # a web page: not reported
+    finally:
+        r.stop()
+    assert posts == [True, False]
+
